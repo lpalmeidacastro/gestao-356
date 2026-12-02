@@ -103,11 +103,12 @@ svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .btn.full{width:100%}
 
 /* campos */
-label.f{display:block;margin-bottom:16px}
+label.f,div.f{display:block;margin-bottom:16px}
 label.f>span{display:block;font-size:13px;color:var(--t3);margin-bottom:8px;font-weight:510}
 input,select{width:100%;height:44px;padding:0 12px;background:var(--card2);border:1px solid var(--line2);border-radius:10px;color:var(--t1)}
-input:focus,select:focus{border-color:var(--foco)}
-input::placeholder{color:var(--t4)}
+textarea{display:block;width:100%;min-height:88px;padding:10px 12px;background:var(--card2);border:1px solid var(--line2);border-radius:10px;color:var(--t1);font:inherit;line-height:1.45;resize:vertical}
+input:focus,select:focus,textarea:focus{border-color:var(--foco)}
+input::placeholder,textarea::placeholder{color:var(--t4)}
 input[type=checkbox]{width:20px;height:20px;padding:0;flex:0 0 auto;accent-color:var(--link);cursor:pointer}
 .tiposck{display:flex;flex-wrap:wrap;gap:8px}
 .tiposck label{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--card2);font-size:14px;cursor:pointer}
@@ -117,7 +118,7 @@ input[type=checkbox]{width:20px;height:20px;padding:0;flex:0 0 auto;accent-color
 .pi-t b{font-size:15px;font-weight:590;color:var(--t1);font-variant-numeric:tabular-nums}
 .pedtot{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;border:1px solid var(--line2);border-radius:10px;background:var(--card2);margin-bottom:16px;font-size:14px}
 .pedtot b{font-size:18px;font-weight:590;color:var(--t1);font-variant-numeric:tabular-nums}
-.conf{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.conf{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:12px;align-items:end;padding:12px 0;border-top:1px solid var(--line)}
 .conf .f{margin-bottom:0}
 .ckl{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;font-size:14px;color:var(--t2)}
 .ckl input[type=checkbox]{width:22px;height:22px}
@@ -247,6 +248,7 @@ input[type=checkbox]{width:20px;height:20px;padding:0;flex:0 0 auto;accent-color
 .seg{display:flex;gap:4px;padding:4px;background:var(--bg);border-radius:10px;border:1px solid var(--line)}
 .seg button{height:36px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:var(--t3);font-size:13px;font-weight:510;cursor:pointer;transition:background-color .2s var(--ease)}
 .seg button.on{background:var(--track);color:var(--t1)}
+.f .seg button{height:44px;flex:1 1 0}
 .bars{height:220px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;align-items:end}
 .bars .c{display:flex;flex-direction:column;gap:8px;height:100%;justify-content:flex-end}
 .bars .c .n{font-size:12px;color:var(--t1);text-align:center;font-weight:510}
@@ -431,6 +433,7 @@ tbody tr:hover{background:var(--w1)}
 .md .mh h2{font-size:18px}
 .md .mh .btn{width:44px;padding:0}
 .md .acoes{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.md .mh+p.muted{margin-bottom:16px}
 .md img.cp{display:block;width:100%;max-height:60dvh;object-fit:contain;border-radius:10px;background:var(--card2);margin-bottom:12px}
 @keyframes entra{from{opacity:0;transform:translate(-50%,-48%)}to{opacity:1;transform:translate(-50%,-50%)}}
 body.travado{overflow:hidden}
@@ -550,7 +553,16 @@ table th:not(:first-child),table td:not(:first-child){text-align:center!importan
 .cfrow{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--line);font-size:14px}
 .cfmarca{display:flex;flex-direction:column;gap:4px;margin-bottom:6px;font-size:14px}.cfmarca .badge{align-self:flex-start}
 .cfobs{font-size:13px;color:var(--t2)}
-.cfsubst{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cfsubst{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:end;margin-top:12px}.cfsubst .f{margin-bottom:0}
+.cfap{padding:14px 0;border-top:1px solid var(--line)}
+.cfap .cfmarca{margin-bottom:10px}
+.cfap-l{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end}.cfap-l .f{margin-bottom:0}.cfap-l .ckl{min-height:44px}
+.cfop input{accent-color:var(--link);margin:0}
+.cfop:has(input:checked){border-color:var(--link);background:rgba(123,47,247,.14);color:var(--t1);font-weight:510}
+.cfop:focus-within{outline:2px solid var(--foco);outline-offset:1px}
+.fprod{grid-template-columns:minmax(0,1fr) auto auto}.fprod .pi-nome{grid-column:1/-1}
+.subrow{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.subrow input{flex:1 1 auto;min-width:0}.subrow .btn{flex:0 0 auto}
+@media (max-width:560px){.subrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.subrow input{grid-column:1/-1}.subrow .btn:only-of-type{grid-column:1/-1}}
 </style>
 </head>
 <body>
@@ -581,7 +593,7 @@ firebase.initializeApp(FB);
 const auth = firebase.auth();
 const db = firebase.firestore();
 const TS = () => firebase.firestore.FieldValue.serverTimestamp();
-const APP_VERSAO = 'g356-v43'; // igual ao VERSAO do sw.js (o teste confere)
+const APP_VERSAO = 'g356-v44'; // igual ao VERSAO do sw.js (o teste confere)
 
 /* ============ rede lenta e sem internet ============ */
 // 1) O banco fica guardado no aparelho: abre e mostra dados mesmo sem internet.
@@ -1174,8 +1186,8 @@ const subAtualId = () => (Store.s.rota === 'empresa' && Store.s.emp.sub !== 'tod
 const nomeIgual = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 function subsModalHTML() {
   const admin = Store.s.perfil.papel === 'admin';
-  const rows = SETORES_TODOS.map(x => `<form data-form="subsetRen" data-id="${esc(x.id)}" novalidate style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)${x.arquivado ? ';opacity:.6' : ''}">
-      <input name="nome" value="${esc(x.nome)}" maxlength="40" aria-label="Nome do subsetor" style="flex:1 1 auto"><button class="btn" type="submit" style="flex:0 0 auto">Renomear</button>${admin && x.id !== ID_FORN ? (x.arquivado ? `<button class="btn" type="button" data-act="subReativar" data-id="${esc(x.id)}" style="flex:0 0 auto">Reativar</button>` : `<button class="btn ghost" type="button" data-act="subArquivar" data-id="${esc(x.id)}" style="flex:0 0 auto">Arquivar</button>`) : ''}</form>`).join('');
+  const rows = SETORES_TODOS.map(x => `<form data-form="subsetRen" data-id="${esc(x.id)}" novalidate class="subrow"${x.arquivado ? ' style="opacity:.6"' : ''}>
+      <input name="nome" value="${esc(x.nome)}" maxlength="40" aria-label="Nome do subsetor"><button class="btn" type="submit">Renomear</button>${admin && x.id !== ID_FORN ? (x.arquivado ? `<button class="btn" type="button" data-act="subReativar" data-id="${esc(x.id)}" style="flex:0 0 auto">Reativar</button>` : `<button class="btn ghost" type="button" data-act="subArquivar" data-id="${esc(x.id)}" style="flex:0 0 auto">Arquivar</button>`) : ''}</form>`).join('');
   return `<p class="muted" style="font-size:13px">Os subsetores dividem a Empresa. Lançamentos, estoque, tarefas, contas e freelancers usam esta lista. O subsetor "Fornecedores" tem cadastro próprio de fornecedores. Arquivar tira o subsetor das listas e formulários, mas guarda tudo o que já foi lançado nele.</p>
     <div class="alert" role="alert" id="subAlert"></div>${rows}
     <form data-form="subset" novalidate style="margin-top:16px"><div class="alert" role="alert"></div>
@@ -1205,7 +1217,7 @@ function fornModalHTML() {
   const vis = L.filter(x => !fl ? true : fl === '__sem' ? !tiposDe(x).length : tiposDe(x).includes(fl));
   const rows = vis.map(x => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><form data-form="fornRen" data-id="${esc(x.id)}" novalidate style="display:flex;gap:8px;align-items:center">
       <input name="nome" value="${esc(x.nome)}" maxlength="80" aria-label="Nome do fornecedor" style="flex:1 1 auto"><button class="btn" type="submit" style="flex:0 0 auto">Renomear</button></form>
-      <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:4px;font-size:13px"><span class="muted">${tiposDe(x).length ? 'Tipos: ' + tiposDe(x).map(esc).join(', ') : 'Sem tipo de produto'}</span><button class="btn ghost" data-act="fornTipos" data-id="${esc(x.id)}" style="height:32px;padding:0 8px">Editar tipos</button></div></div>`).join('');
+      <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:4px;font-size:13px"><span class="muted">${tiposDe(x).length ? 'Tipos: ' + tiposDe(x).map(esc).join(', ') : 'Sem tipo de produto'}</span><button class="btn ghost" data-act="fornTipos" data-id="${esc(x.id)}" style="padding:0 12px;flex:0 0 auto">Editar tipos</button></div></div>`).join('');
   const filtro = L.length ? `<label class="f"><span>Filtrar por tipo de produto</span><select name="filtroTipo"><option value="">Todos os tipos</option>${TT.map(t => `<option value="${esc(t)}" ${fl === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}<option value="__sem" ${fl === '__sem' ? 'selected' : ''}>Sem tipo</option></select></label>` : '';
   return `<p class="muted" style="font-size:13px">Cadastre aqui quem vende para a 356 e o tipo de produto de cada um. No lançamento de um gasto, o campo Fornecedor usa esta lista.</p>
     <div class="alert" role="alert" id="fornAlert"></div>${filtro}${rows || `<p class="muted" style="font-size:14px;margin:12px 0">${L.length ? 'Nenhum fornecedor com esse tipo.' : 'Nenhum fornecedor ainda.'}</p>`}
@@ -2591,8 +2603,8 @@ function pedHeadBtns() {
 /* cadastro de produtos e preços de um fornecedor */
 function fornProdHTML(fid) {
   const f = (Store.s.forn.lista || []).find(x => x.id === fid), admin = Store.s.perfil.papel === 'admin';
-  const rows = prodsDe(fid).map(p => `<form data-form="fornProd" data-id="${esc(p.id)}" data-f="${esc(fid)}" novalidate class="pitem" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto ${admin ? 'auto' : ''}">
-      <label class="f"><span>Produto</span><input name="nome" value="${esc(p.nome)}" maxlength="80" autocomplete="off"></label>
+  const rows = prodsDe(fid).map(p => `<form data-form="fornProd" data-id="${esc(p.id)}" data-f="${esc(fid)}" novalidate class="pitem fprod">
+      <label class="f pi-nome"><span>Produto</span><input name="nome" value="${esc(p.nome)}" maxlength="80" autocomplete="off"></label>
       <label class="f"><span>Preço (R$)</span><input name="preco" inputmode="decimal" value="${esc(dec2(p.preco))}" autocomplete="off"></label>
       <button class="btn" type="submit" style="height:44px">Salvar</button>${admin ? `<button type="button" class="btn bad" data-act="fornProdDel" data-id="${esc(p.id)}" style="height:44px">Remover</button>` : ''}</form>`).join('');
   return `<p class="muted" style="font-size:13px">Produtos que <b style="color:var(--t1)">${esc(f ? f.nome : '')}</b> vende para a 356 e o preço de cada um. No pedido, escolher o produto já preenche o preço.</p>
@@ -2729,10 +2741,9 @@ function verConfHTML(p, c) {
     ${R.obs ? `<p class="cfobs" style="margin-bottom:12px">Observação: ${esc(R.obs)}</p>` : ''}
     ${(p.itens || []).map((x, i) => {
       const m = por[i] || {}, st = CONF_NOME[m.st] ? m.st : '', rec = st === 'ok' ? x.qtd : st === 'qtd' ? m.qtd : 0;
-      return `<div class="conf" data-conf><div class="cfmarca"><span><b>${esc(x.nome)}</b> · pedido ${esc(fmtQtd(x.qtd))}</span><span class="badge ${st === 'ok' ? 'ok' : 'warn'}">${esc(CONF_NOME[st] || 'sem marcação')}${st === 'qtd' ? ': veio ' + esc(fmtQtd(m.qtd)) : ''}</span>${st === 'tipo' ? `<span class="cfobs">Veio no lugar: ${esc(m.tipo)}</span>` : ''}${m.obs ? `<span class="cfobs">${esc(m.obs)}</span>` : ''}</div>
-        <label class="ckl"><input type="checkbox" name="ok_${i}" ${st ? 'checked' : ''}><span>Conferido</span></label>
-        <label class="f"><span>Chegou (do produto pedido)</span><input name="rec_${i}" inputmode="decimal" value="${esc(fmtQtd(rec))}" autocomplete="off" aria-label="Quantidade que chegou de ${esc(x.nome)}"></label>
-        ${st === 'tipo' ? `<div class="cfsubst"><label class="f"><span>Qtd do que veio no lugar</span><input name="sq_${i}" inputmode="decimal" autocomplete="off" placeholder="0"></label><label class="f"><span>Preço un. (R$)</span><input name="sp_${i}" inputmode="decimal" autocomplete="off" placeholder="0,00"></label><input type="hidden" name="sn_${i}" value="${esc(m.tipo)}"></div>` : ''}</div>`;
+      return `<div class="cfap" data-conf><div class="cfmarca"><span><b>${esc(x.nome)}</b> · pedido ${esc(fmtQtd(x.qtd))}</span><span class="badge ${st === 'ok' ? 'ok' : 'warn'}">${esc(CONF_NOME[st] || 'sem marcação')}${st === 'qtd' ? ': veio ' + esc(fmtQtd(m.qtd)) : ''}</span>${st === 'tipo' ? `<span class="cfobs">Veio no lugar: ${esc(m.tipo)}</span>` : ''}${m.obs ? `<span class="cfobs">${esc(m.obs)}</span>` : ''}</div>
+        <div class="cfap-l"><label class="f"><span>Chegou do produto pedido</span><input name="rec_${i}" inputmode="decimal" value="${esc(fmtQtd(rec))}" autocomplete="off" aria-label="Quantidade que chegou de ${esc(x.nome)}"></label><label class="ckl"><input type="checkbox" name="ok_${i}" ${st ? 'checked' : ''}><span>Conferido</span></label></div>
+        ${st === 'tipo' ? `<div class="cfsubst"><label class="f"><span>Qtd. que veio no lugar</span><input name="sq_${i}" inputmode="decimal" autocomplete="off" placeholder="0"></label><label class="f"><span>Preço un. (R$)</span><input name="sp_${i}" inputmode="decimal" autocomplete="off" placeholder="0,00"></label><input type="hidden" name="sn_${i}" value="${esc(m.tipo)}"></div>` : ''}</div>`;
     }).join('')}
     <label class="f" style="margin-top:12px"><span>Data da entrega</span><input name="entregueEm" type="date" value="${esc(hojeStr())}" max="${hojeStr()}"></label>
     <div class="acoes"><button class="btn pri full" type="submit">Aplicar conferência</button><button type="button" class="btn full" data-act="confDescartar">Descartar</button></div></form>`;
