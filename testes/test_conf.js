@@ -122,4 +122,16 @@ const fichas=()=>Object.entries(window.__M).filter(([k])=>k.startsWith('conferen
   const fx=document.createElement('form'); fx.innerHTML=itemPedHTML('F1',{nome:'Missô 500 g',qtd:3,preco:30,prodId:'z'},0);
   const rr=lerItensPed(fx,'F1',{itens:[{prodId:'z',nome:'Missô 500 g',qtd:3,preco:30,total:90,recebido:true,qtdRecebida:0,subst:{nome:'Missô branco',qtd:3,preco:28}}]},false);
   T('revisão: editar pedido mantém o produto trocado', !rr.erro && rr.itens[0].subst && rr.itens[0].subst.preco===28);
+  // ---------- correção: aviso perto do botão (celular: o topo do formulário fica fora da tela) ----------
+  const CB='B'.repeat(40);
+  window.__M['conferencias/'+CB]={empresaId:'356',pedidoId:'A1',fornecedorNome:'X',dataPedido:'2026-11-19',itens:[{i:0,nome:'P1',qtd:1},{i:1,nome:'P2',qtd:2}],expiraEmMs:Date.now()+1e6,situacao:'aberta'};
+  await abre(CB); const fb=raiz().querySelector('form[data-form=confFunc]');
+  const av=fb.querySelector('.alert'), bt=fb.querySelector('button[type=submit]');
+  T('correção: aviso fica logo acima do botão de enviar', !!av && av.nextElementSibling && av.nextElementSibling.contains(bt));
+  let rolou=false; av.scrollIntoView=()=>{rolou=true;};
+  fb.querySelector('[name=nome]').value='Ana'; fb.querySelector('[name=st_0][value=ok]').checked=true; sub(fb); await wait(200);
+  T('correção: erro aparece e a tela rola até ele', rolou && /P2/.test(av.textContent));
+  fb.querySelector('[name=st_1][value=ok]').checked=true; rolou=false; sub(fb); await wait(200);
+  T('correção: pedido de confirmação diz que ainda não foi enviado', rolou && /ainda não foi enviad/i.test(av.textContent));
+  CONFERIR=null; delete raiz().dataset.confk; render(); await wait(500);
 }catch(e){T('ERRO '+e.message,false);} fim();})();

@@ -135,6 +135,7 @@ input[type=checkbox]{width:20px;height:20px;padding:0;flex:0 0 auto;accent-color
 .alert{display:none;padding:12px;border-radius:10px;font-size:13px;margin-bottom:16px;border:1px solid var(--line2);background:var(--card2)}
 .alert.on{display:block}
 .alert.err{border-color:rgba(255,92,122,.3);background:rgba(255,92,122,.1);color:var(--errt)}
+.alert.warn{border-color:var(--warn);background:rgba(255,181,71,.12);color:var(--t1);font-weight:510}
 .alert.ok{border-color:rgba(62,207,142,.3);background:rgba(62,207,142,.08);color:var(--ok)}
 
 /* telas cheias: login, verificar, sem acesso */
@@ -580,7 +581,7 @@ firebase.initializeApp(FB);
 const auth = firebase.auth();
 const db = firebase.firestore();
 const TS = () => firebase.firestore.FieldValue.serverTimestamp();
-const APP_VERSAO = 'g356-v42'; // igual ao VERSAO do sw.js (o teste confere)
+const APP_VERSAO = 'g356-v43'; // igual ao VERSAO do sw.js (o teste confere)
 
 /* ============ rede lenta e sem internet ============ */
 // 1) O banco fica guardado no aparelho: abre e mostra dados mesmo sem internet.
@@ -3722,10 +3723,11 @@ function confFuncHTML(c) {
       <label class="f hide" data-cfq><span>Quantidade que veio</span><input name="qtd_${x.i}" inputmode="decimal" autocomplete="off"></label>
       <label class="f hide" data-cft><span>O que veio no lugar</span><input name="tipo_${x.i}" maxlength="80" autocomplete="off"></label>
       <label class="f"><span>Observação (opcional)</span><input name="obs_${x.i}" maxlength="200" autocomplete="off"></label></fieldset>`).join('');
-  return `<form data-form="confFunc" novalidate><div class="alert" role="alert"></div>
+  return `<form data-form="confFunc" novalidate>
     <label class="f"><span>Seu nome</span><input name="nome" maxlength="60" autocomplete="name" placeholder="Quem está conferindo"></label>
     ${it}
     <label class="f"><span>Observação geral (opcional)</span><textarea name="obs" maxlength="500" rows="3"></textarea></label>
+    <div class="alert" role="alert" aria-live="assertive"></div>
     <div class="acoes"><button class="btn pri full" type="submit">Enviar conferência</button></div></form>`;
 }
 function renderConferir() {
@@ -3747,7 +3749,8 @@ function renderConferir() {
 function confGravar(ref, dados) { return Rede.cru.update(ref, dados, ref.firestore); }
 async function enviarConfFunc(f, d) {
   const c = confEst && confEst.c, btn = f.querySelector('button[type=submit]'), av = f.querySelector('.alert');
-  const erro = m => { av.className = 'alert err on'; av.textContent = m; f.dataset.confirma = ''; btn.textContent = 'Enviar conferência'; };
+  const mostra = () => { try { av.scrollIntoView({ block:'center', behavior:'auto' }); } catch (e) {} };
+  const erro = m => { av.className = 'alert err on'; av.textContent = m; f.dataset.confirma = ''; btn.textContent = 'Enviar conferência'; mostra(); };
   if (!c) return;
   const nome = (d.nome || '').trim(); if (!nome) return erro('Digite o seu nome.');
   const itens = [];
@@ -3761,10 +3764,10 @@ async function enviarConfFunc(f, d) {
   }
   if (!f.dataset.confirma) {
     const n = t => itens.filter(x => x.st === t).length;
-    av.className = 'alert on'; av.textContent = `Confira antes de enviar: ${n('ok')} OK, ${n('falta')} não veio, ${n('qtd')} com quantidade diferente, ${n('tipo')} com tipo diferente. Depois de enviar não dá para mudar.`;
-    f.dataset.confirma = '1'; btn.textContent = 'Confirmar envio'; return;
+    av.className = 'alert warn on'; av.textContent = `Atenção: ainda não foi enviado. Confira e toque em "Confirmar envio" logo abaixo: ${n('ok')} OK, ${n('falta')} não veio, ${n('qtd')} com quantidade diferente, ${n('tipo')} com tipo diferente. Depois de enviar não dá para mudar.`;
+    f.dataset.confirma = '1'; btn.textContent = 'Confirmar envio'; mostra(); return;
   }
-  btn.disabled = true; av.className = 'alert on'; av.textContent = 'Enviando… mantenha esta página aberta.';
+  btn.disabled = true; av.className = 'alert on'; av.textContent = 'Enviando… mantenha esta página aberta.'; mostra();
   try {
     await window.confGravar(colConf().doc(c.id), { situacao:'enviada', resposta:{ nome:nome.slice(0, 60), itens, obs:String(d.obs || '').trim().slice(0, 500), enviadoEmMs:Date.now() } });
     confEst = { estado:'enviada', c:{ ...c, situacao:'enviada' }, fim:true }; renderConferir();
