@@ -1529,6 +1529,37 @@ async function fornResolve(d) {
 const fornTxt = x => x && x.fornecedorNome && x.descricao !== x.fornecedorNome ? ' · ' + esc(x.fornecedorNome) : '';
 const jurosCampo = (v, cls) => `<label class="f ${cls || ''}" data-juros><span>Juros pagos, se houver (R$) <span class="muted" style="font-weight:400">· já dentro do valor</span></span><input name="juros" inputmode="decimal" value="${Number(v) > 0 ? esc(String(v).replace('.', ',')) : ''}" placeholder="0,00" autocomplete="off"></label>`;
 // editar: o item fica no mesmo lugar (mesmo criadoEm, mesma posição); novo: entra com a hora local até o servidor responder
+// ---- lançamento dividido (v42): um gasto com partes em subsetores/categorias diferentes ----
+// partes: Empresa [{ setor, categoria, valor }], Pessoal [{ categoria, valor }]; sem "partes" o lançamento é uma parte só.
+const MAX_PARTES = 10, cent = v => Math.round((Number(v) || 0) * 100);
+function partesDe(l) {
+  if (l && Array.isArray(l.partes) && l.partes.length > 1) return l.partes.map(p => ({ setor:p.setor, categoria:p.categoria, valor:Number(p.valor) || 0 }));
+  return [{ setor:l && l.setor, categoria:l && l.categoria, valor:Number(l && l.valor) || 0 }];
+}
+// antes de somar por subsetor ou categoria: cada parte vira um item; juros só na 1ª (o quadro de juros não dobra)
+function expandePartes(lista) {
+  const out = [];
+  (lista || []).forEach(l => {
+    if (!(l && Array.isArray(l.partes) && l.partes.length > 1)) { out.push(l); return; }
+    const n = l.partes.length;
+    l.partes.forEach((p, k) => out.push({ ...l, setor:p.setor === undefined ? l.setor : p.setor, categoria:p.categoria, valor:Number(p.valor) || 0, juros:k === 0 ? l.juros : 0, _parteDe:l.id, _total:l.valor, _nPartes:n }));
+  });
+  return out;
+}
+function validaPartes(partes, total, pes) {
+  const ps = (partes || []).map(p => pes ? { categoria:String(p.categoria || '').trim(), valor:Number(p.valor) || 0 } : { setor:p.setor || '', categoria:String(p.categoria || '').trim(), valor:Number(p.valor) || 0 });
+  if (ps.length < 2) return { erro:'Divida em pelo menos 2 partes.' };
+  if (ps.length > MAX_PARTES) return { erro:`No máximo ${MAX_PARTES} partes.` };
+  for (let i = 0; i < ps.length; i++) {
+    if (!pes && !ps[i].setor) return { erro:`Escolha o subsetor da parte ${i + 1}.` };
+    if (!ps[i].categoria) return { erro:`Escolha a categoria da parte ${i + 1}.` };
+    if (!(ps[i].valor > 0)) return { erro:`Digite o valor da parte ${i + 1}.` };
+  }
+  const soma = ps.reduce((a, p) => a + cent(p.valor), 0), dif = cent(total) - soma;
+  if (dif) return { erro:`A soma das partes (${brl(soma / 100)}) precisa dar o valor total (${brl(total)}). ${dif > 0 ? 'Faltam ' + brl(dif / 100) : 'Sobram ' + brl(-dif / 100)}.` };
+  const maior = ps.reduce((m, p) => p.valor > m.valor ? p : m, ps[0]);
+  return { partes:ps, topo:pes ? { categoria:maior.categoria } : { setor:maior.setor, categoria:maior.categoria } };
+}
 function trocaNoLugar(lista, id, novo, mud) {
   if (!id) return novo ? lista.concat([novo]) : lista;
   const i = lista.findIndex(x => x.id === id);
