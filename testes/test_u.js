@@ -1,3 +1,4 @@
+// HOJE=2026-11-20
 const P='empresas/356/', PM='pessoal/356/';
 const ts=n=>({toMillis:()=>n});
 const nomes=()=>Array.from(document.querySelectorAll('.brow:not(.hd) .bnome b')).map(b=>b.textContent.trim());

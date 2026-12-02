@@ -1,3 +1,4 @@
+// HOJE=2026-11-20
 const P='empresas/356/';
 const M=mesA;
 window.__M[P+'freelancers/fr1']={nome:'João Garçom',funcao:'Salão',setor:'bebidas',valorCombinado:100,ativo:true};
