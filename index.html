@@ -679,7 +679,7 @@ function raizJornal(path) {
     if (o) return qget.call(this, o);
     return lerComPrazo(() => qget.call(this), () => qget.call(this, { source:'cache' }), r => !r.empty).then(r => { if (r && r.docs) r.docs.forEach(x => x.ref && lembrar(x.ref.path, x.data())); return r; });
   };
-  Rede.cru = { update:(ref, dados) => { const b = db.batch(); bupd.call(b, ref, dados); return commit.call(b); } }; // só para o Diagnóstico
+  Rede.cru = { update:(ref, dados, inst) => { const b = (inst || db).batch(); bupd.call(b, ref, dados); return commit.call(b); } }; // gravação direta, que só termina quando o servidor confirma (Diagnóstico e ficha da loja)
 })();
 function redeHTML() {
   const n = Rede.pendentes, txtN = n ? ` ${n} ${n === 1 ? 'alteração guardada' : 'alterações guardadas'} no aparelho, ${n === 1 ? 'vai' : 'vão'} quando a internet voltar.` : '';
@@ -899,16 +899,16 @@ function testesConferencia(uid) {
   const T = (nome, esperado, fn) => ({ nome, esperado, fn });
   const c1 = novoCodigo(), c2 = novoCodigo(), ficha = (exp) => ({ empresaId:EMPRESA, pedidoId:'diag', fornecedorNome:'Diagnóstico', dataPedido:'2026-01-01', itens:[{ i:0, nome:'Item de teste', qtd:1 }], criadoPorUid:uid, criadoEm:TS(), expiraEmMs:exp, situacao:'aberta' });
   const resp = () => ({ situacao:'enviada', resposta:{ nome:'Diagnóstico', itens:[{ i:0, st:'ok', qtd:1, tipo:'', obs:'' }], obs:'', enviadoEmMs:Date.now() } });
-  const sl = id => dbSemLogin().doc('conferencias/' + id);
+  const sl = id => dbSemLogin().doc('conferencias/' + id), slUpd = (id, d) => Rede.cru.update(sl(id), d, dbSemLogin());
   return [
     T('Conferência: membro cria ficha', 'permitir', async () => { await db.doc('conferencias/' + c1).set(ficha(Date.now() + 10 * 60000)); return db.doc('conferencias/' + c2).set(ficha(Date.now() + 1500)); }),
     T('Conferência sem login: listar fichas', 'negar', () => dbSemLogin().collection('conferencias').get()),
     T('Conferência sem login: ler a ficha pelo código', 'permitir', () => sl(c1).get()),
     T('Conferência sem login: ler um pedido', 'negar', () => dbSemLogin().doc(`empresas/${EMPRESA}/pedidos/diag`).get()),
-    T('Conferência sem login: mudar o pedido da ficha', 'negar', () => sl(c1).update({ pedidoId:'outro' })),
-    T('Conferência sem login: enviar a ficha aberta', 'permitir', () => sl(c1).update(resp())),
-    T('Conferência sem login: reenviar ficha já enviada', 'negar', () => sl(c1).update(resp())),
-    T('Conferência sem login: enviar ficha vencida', 'negar', async () => { await new Promise(r => setTimeout(r, 1800)); return sl(c2).update(resp()); }),
+    T('Conferência sem login: mudar o pedido da ficha', 'negar', () => slUpd(c1, { pedidoId:'outro' })),
+    T('Conferência sem login: enviar a ficha aberta', 'permitir', () => slUpd(c1, resp())),
+    T('Conferência sem login: reenviar ficha já enviada', 'negar', () => slUpd(c1, resp())),
+    T('Conferência sem login: enviar ficha vencida', 'negar', async () => { await new Promise(r => setTimeout(r, 1800)); return slUpd(c2, resp()); }),
     T('Conferência: membro descarta a ficha', 'permitir', async () => { await db.doc('conferencias/' + c2).update({ situacao:'descartada', aplicadaPorUid:uid, aplicadaEm:TS() }); return db.doc('conferencias/' + c1).update({ situacao:'descartada', aplicadaPorUid:uid, aplicadaEm:TS() }); })
   ];
 }
@@ -1671,6 +1671,7 @@ function lancDoSubsetor(lista, setId) {
   });
   return out;
 }
+const nLancDist = a => new Set((a || []).map(x => x._parteDe || x.id || x)).size; // conta lançamentos, não partes
 const ehDividido = x => !!(x && Array.isArray(x.partes) && x.partes.length > 1);
 const notaDiv = x => x._total != null ? 'parte de ' + brl(x._total) : ehDividido(x) ? 'dividido em ' + x.partes.length : '';
 function trocaNoLugar(lista, id, novo, mud) {
@@ -2672,7 +2673,7 @@ function lerItensPed(f, fid, velho, attPreco) {
     const ant = velho && L.dataset.ix != null ? (velho.itens || [])[Number(L.dataset.ix)] : null, mesmo = !!ant && ant.nome === nome;
     if (sel === '__novo') novos.push({ i:itens.length, nome, preco });
     else if (prodId && attPreco) { const p = prods.find(x => x.id === prodId); if (p && Number(p.preco) !== preco) att.push({ id:prodId, preco }); }
-    itens.push({ prodId, nome, qtd, preco, total:r2(qtd * preco), recebido:mesmo ? !!ant.recebido : false, qtdRecebida:mesmo && ant.qtdRecebida != null ? ant.qtdRecebida : null });
+    itens.push({ prodId, nome, qtd, preco, total:r2(qtd * preco), recebido:mesmo ? !!ant.recebido : false, qtdRecebida:mesmo && ant.qtdRecebida != null ? ant.qtdRecebida : null, ...(mesmo && ant.subst ? { subst:ant.subst } : {}) });
   }
   if (!itens.length) return { erro:'Escolha pelo menos um produto para o pedido.' };
   return { itens, novos, att };
@@ -2717,14 +2718,16 @@ function formEntrega(p) {
 // conferência da loja: o dono vê o que o funcionário marcou, ajusta e aplica (só então muda o pedido e o saldo)
 const CONF_NOME = { ok:'OK', falta:'Não veio', qtd:'Quantidade diferente', tipo:'Tipo diferente' };
 function verConfHTML(p, c) {
-  const R = c.resposta || { itens:[] }, por = {}; (R.itens || []).forEach(x => { por[x.i] = x; });
+  const R = c.resposta || { itens:[] }, resp = new Map(); (R.itens || []).forEach(x => { if (Number.isInteger(x && x.i)) resp.set(x.i, x); });
+  // casa cada produto do pedido com a ficha pelo nome (o pedido pode ter sido editado depois do envio)
+  const usados = new Set(), por = (p.itens || []).map(x => { const k = (c.itens || []).find(y => !usados.has(y.i) && nomeIgual(y.nome, x.nome)); if (!k) return null; usados.add(k.i); return resp.get(k.i) || null; });
   return `<form data-form="confAplicar" data-id="${esc(p.id)}" data-conf="${esc(c.id)}" novalidate>
     <div class="alert" role="alert"></div>
     <p style="font-size:14px;margin-bottom:4px">Conferido por <b style="color:var(--t1)">${esc(R.nome || '')}</b> em ${esc(quandoConf(c))}.</p>
     <p class="muted" style="font-size:13px;margin-bottom:12px">Pedido de ${dataBRfull(p.data)} · ${esc(p.fornecedorNome || '')}. Já preenchi o que chegou pelo que o funcionário marcou; ajuste se precisar e toque em Aplicar.</p>
     ${R.obs ? `<p class="cfobs" style="margin-bottom:12px">Observação: ${esc(R.obs)}</p>` : ''}
     ${(p.itens || []).map((x, i) => {
-      const m = por[i] || {}, st = m.st || '', rec = st === 'ok' ? x.qtd : st === 'qtd' ? m.qtd : 0;
+      const m = por[i] || {}, st = CONF_NOME[m.st] ? m.st : '', rec = st === 'ok' ? x.qtd : st === 'qtd' ? m.qtd : 0;
       return `<div class="conf" data-conf><div class="cfmarca"><span><b>${esc(x.nome)}</b> · pedido ${esc(fmtQtd(x.qtd))}</span><span class="badge ${st === 'ok' ? 'ok' : 'warn'}">${esc(CONF_NOME[st] || 'sem marcação')}${st === 'qtd' ? ': veio ' + esc(fmtQtd(m.qtd)) : ''}</span>${st === 'tipo' ? `<span class="cfobs">Veio no lugar: ${esc(m.tipo)}</span>` : ''}${m.obs ? `<span class="cfobs">${esc(m.obs)}</span>` : ''}</div>
         <label class="ckl"><input type="checkbox" name="ok_${i}" ${st ? 'checked' : ''}><span>Conferido</span></label>
         <label class="f"><span>Chegou (do produto pedido)</span><input name="rec_${i}" inputmode="decimal" value="${esc(fmtQtd(rec))}" autocomplete="off" aria-label="Quantidade que chegou de ${esc(x.nome)}"></label>
@@ -3104,11 +3107,11 @@ function agregarGastos(lista, angulo, mes, modo) {
     const del = com.filter(x => g.includes(chaveGasto(x, angulo)));
     const noMes = del.filter(x => doMes(x) === mes), t = somaK(noMes, 'valor'), antes = somaK(del.filter(x => doMes(x) === ant), 'valor');
     const mx = noMes.slice().sort((a, b) => (Number(b.valor) || 0) - (Number(a.valor) || 0))[0];
-    itens.push({ nome, cor, total:t, pct:total > 0 ? t / total : 0, antes, delta:t - antes, deltaPct:antes > 0 ? (t - antes) / antes : null, n:noMes.length, maior:mx ? { valor:Number(mx.valor) || 0, data:mx.data } : null, media:noMes.length ? t / noMes.length : 0 });
+    itens.push({ nome, cor, total:t, pct:total > 0 ? t / total : 0, antes, delta:t - antes, deltaPct:antes > 0 ? (t - antes) / antes : null, n:nLancDist(noMes), maior:mx ? { valor:Number(mx.valor) || 0, data:mx.data } : null, media:noMes.length ? t / noMes.length : 0 });
     const pontos = eixo.map(r => somaK(del.filter(x => modo === 'mes' ? doMes(x) === r : x.data === mes + '-' + r), 'valor'));
     series.push({ nome, cor, pontos });
   });
-  return { itens, eixo, series, total, excluido, mes, modo };
+  return { itens, eixo, series, total, excluido, mes, modo, nTotal:nLancDist(com.filter(x => doMes(x) === mes)) };
 }
 const brlCurto = v => v >= 1000 ? (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits:1 }) + ' mil' : Math.round(v).toLocaleString('pt-BR');
 const rotMes = m => { const n = mesNome(m, false); return n.length > 8 ? n.slice(0, 3).toLowerCase() + '/' + m.slice(2, 4) : n; };
@@ -3141,7 +3144,7 @@ function analiseHTML(ag, o) {
   const leg = ag.itens.map(x => `<div><i style="background:${x.cor}"></i><span title="${esc(x.nome)}">${esc(x.nome)}</span><b>${pct(x.pct)}</b></div>`).join('');
   const vs = x => x.deltaPct === null ? (x.total > 0 ? '<span class="up">novo</span>' : '—') : x.delta === 0 ? '0%' : `<span class="${x.delta > 0 ? 'up' : 'dn'}">${x.delta > 0 ? '▲' : '▼'} <span class="hm">${x.delta > 0 ? '+' : '−'}${brl(Math.abs(x.delta))} (</span>${x.delta > 0 ? '+' : '−'}${pct(Math.abs(x.deltaPct))}<span class="hm">)</span></span>`;
   const tr = x => `<tr><td style="color:var(--t1)"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${x.cor};margin-right:8px"></span>${esc(x.nome)}</td><td style="text-align:right">${brl(x.total)}</td><td style="text-align:right">${pct(x.pct)}</td><td style="text-align:right">${vs(x)}</td><td style="text-align:right">${x.n}</td><td style="text-align:right">${x.maior ? brl(x.maior.valor) + ' <span class="muted">(' + dataBR(x.maior.data).slice(0, 5) + ')</span>' : '—'}</td><td style="text-align:right">${x.n ? brl(x.media) : '—'}</td></tr>`;
-  const tabela = `<div class="scroll-x"><table class="atab" style="font-variant-numeric:tabular-nums"><thead><tr><th>Item</th><th style="text-align:right">Gasto no mês</th><th style="text-align:right">%</th><th style="text-align:right">vs. mês anterior</th><th style="text-align:right">Lançamentos</th><th style="text-align:right">Maior gasto</th><th style="text-align:right">Média</th></tr></thead><tbody>${ag.itens.map(tr).join('')}<tr><td style="color:var(--t1)"><b>Total</b></td><td style="text-align:right"><b>${brl(ag.total)}</b></td><td style="text-align:right">100%</td><td></td><td style="text-align:right">${ag.itens.reduce((s, x) => s + x.n, 0)}</td><td></td><td></td></tr></tbody></table></div>`;
+  const tabela = `<div class="scroll-x"><table class="atab" style="font-variant-numeric:tabular-nums"><thead><tr><th>Item</th><th style="text-align:right">Gasto no mês</th><th style="text-align:right">%</th><th style="text-align:right">vs. mês anterior</th><th style="text-align:right">Lançamentos</th><th style="text-align:right">Maior gasto</th><th style="text-align:right">Média</th></tr></thead><tbody>${ag.itens.map(tr).join('')}<tr><td style="color:var(--t1)"><b>Total</b></td><td style="text-align:right"><b>${brl(ag.total)}</b></td><td style="text-align:right">100%</td><td></td><td style="text-align:right">${(ag.nTotal != null ? ag.nTotal : ag.itens.reduce((s, x) => s + x.n, 0))}</td><td></td><td></td></tr></tbody></table></div>`;
   return `<section class="panel analise" style="margin:0">${head}${nota}
     <div class="gr"><div class="pz">${graficoPizza(ag.itens, ag.total)}<div class="lg">${leg}</div></div>
     <div class="ln"><div class="muted" style="font-size:12px;margin-bottom:4px">${o.modo === 'mes' ? 'R$ por mês · últimos 12 meses' : 'R$ por dia · ' + esc(mesNome(o.mes, true).toLowerCase())}</div>${graficoLinha(ag.eixo, ag.series)}<p class="tipline noprint" aria-live="polite">Toque num ponto ou fatia para ver o valor.</p></div></div>
@@ -3160,7 +3163,7 @@ function calcRel(d, esc, mes) {
   const porCat = (a, cats) => cats.map(c => ({ c, v:somaK(a.filter(x => x.categoria === c), 'valor') })).concat([{ c:'Sem categoria', v:somaK(a.filter(x => !cats.includes(x.categoria)), 'valor') }]).filter(x => x.v > 0).sort((a, b) => b.v - a.v);
   const setores = SETORES_TODOS.filter(s => !s.arquivado || d.lanc.some(x => x.setor === s.id && x.tipo === 'custo')).map(s => ({ ...s, nome:nomeSetor(s.id) })).map(s => {
     const c = somaK(d.lanc.filter(x => x.setor === s.id), 'valor'), ca = somaK(histAnt.filter(x => x.setor === s.id), 'valor');
-    return { ...s, c, ca, n:d.lanc.filter(x => x.setor === s.id).length };
+    return { ...s, c, ca, n:nLancDist(d.lanc.filter(x => x.setor === s.id)) };
   });
   const meta = geral ? (d.metas['loja_' + mes] || 0) : 0;
   const bol = f(d.boletos).concat(geral ? [] : []), pagos = bol.filter(b => b.pago), aberto = bol.filter(b => !b.pago);
@@ -3189,7 +3192,7 @@ function relatoriosHTML(s) {
   const vsAnt = (v, a) => a > 0 ? `${v >= a ? '+' : '−'}${pct(Math.abs(v - a) / a)} vs. mês anterior (${brl(a)})` : 'sem gastos no mês anterior';
   const cards = esc_ === 'geral'
     ? `<div class="rcards">${card('var(--ok)', 'Vendas', brl(x.vendas), x.vendas > 0 ? (x.metaP === null ? 'sem meta no mês' : pct(x.metaP) + ' da meta de ' + brl(x.meta)) : 'sem venda do mês registrada')}${card('var(--err)', 'Gastos', brl(x.custos), vsAnt(x.custos, x.custosAnt))}${card('var(--pur)', 'Resultado', `<span style="color:${cor(x.res)}">${brl(x.res)}</span>`, 'vendas − gastos')}${card('var(--warn)', 'Margem', x.margem === null ? '—' : pct(x.margem), 'resultado ÷ vendas')}</div>`
-    : `<div class="rcards">${card('var(--err)', 'Gastos', brl(x.custos), vsAnt(x.custos, x.custosAnt))}${card('var(--pur)', 'Lançamentos', String(x.lanc.length), 'gastos lançados no mês')}${card('var(--warn)', 'Maior gasto', x.maior ? brl(x.maior.valor) : '—', x.maior ? esc(x.maior.fornecedorNome || x.maior.descricao || x.maior.categoria || '') + ' · ' + dataBR(x.maior.data) : 'sem gastos')}</div>`;
+    : `<div class="rcards">${card('var(--err)', 'Gastos', brl(x.custos), vsAnt(x.custos, x.custosAnt))}${card('var(--pur)', 'Lançamentos', String(nLancDist(x.lanc)), 'gastos lançados no mês')}${card('var(--warn)', 'Maior gasto', x.maior ? brl(x.maior.valor) : '—', x.maior ? esc(x.maior.fornecedorNome || x.maior.descricao || x.maior.categoria || '') + ' · ' + dataBR(x.maior.data) : 'sem gastos')}</div>`;
   const tb = (cols, linhas, vazioTxt) => linhas.length ? `<div class="scroll-x"><table><thead><tr>${cols.map((c, i) => `<th ${i ? 'style="text-align:right"' : ''}>${c}</th>`).join('')}</tr></thead><tbody>${linhas.join('')}</tbody></table></div>` : `<div class="pb muted" style="font-size:14px">${vazioTxt}</div>`;
   const tr = a => `<tr>${a.map((c, i) => `<td ${i ? 'style="text-align:right;font-variant-numeric:tabular-nums"' : 'style="color:var(--t1)"'}>${c}</td>`).join('')}</tr>`;
   const painel = (t, corpo) => `<section class="panel" style="margin:0"><div class="ph2"><h3>${t}</h3></div>${corpo}</section>`;
@@ -3201,7 +3204,7 @@ function relatoriosHTML(s) {
   let baseRel = esc_ === 'geral' ? R.dados.hist : R.dados.hist.filter(l => l.setor === esc_);
   if (tipoSel) baseRel = baseRel.filter(l => tipoDe(l).includes(tipoSel));
   corpo += analiseHTML(agregarGastos(baseRel, ang, mes, R.modo), { angulos:angs, angulo:ang, modo:R.modo, mes, acaoAngulo:'relAng', acaoModo:'relModo', filtroTipo:ang === 'fornecedor' && TT.length ? `<label class="tipof noprint"><span class="muted" style="font-size:13px">Tipo de produto</span> <select id="relTipo"><option value="">Todos os tipos</option>${TT.map(t => `<option value="${esc(t)}" ${tipoSel === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>` : '' });
-  if (esc_ === 'geral') corpo += painel('Gastos por subsetor', '<div class="gsub">' + tb(['Subsetor', 'Gasto no mês', '% dos gastos', 'Mês anterior', 'Variação', 'Lançamentos'], x.setores.map(r => tr([esc(r.nome), brl(r.c), x.custos > 0 ? pct(r.c / x.custos) : '—', brl(r.ca), r.ca > 0 ? `<span style="color:${r.c > r.ca ? 'var(--errt)' : 'var(--ok)'}">${r.c >= r.ca ? '+' : '−'}${pct(Math.abs(r.c - r.ca) / r.ca)}</span>` : (r.c > 0 ? 'novo' : '—'), r.n])).concat([tr(['<b>Total</b>', `<b>${brl(x.custos)}</b>`, '100%', `<b>${brl(x.custosAnt)}</b>`, '', `<b>${x.lanc.length}</b>`])]), '') + '</div>');
+  if (esc_ === 'geral') corpo += painel('Gastos por subsetor', '<div class="gsub">' + tb(['Subsetor', 'Gasto no mês', '% dos gastos', 'Mês anterior', 'Variação', 'Lançamentos'], x.setores.map(r => tr([esc(r.nome), brl(r.c), x.custos > 0 ? pct(r.c / x.custos) : '—', brl(r.ca), r.ca > 0 ? `<span style="color:${r.c > r.ca ? 'var(--errt)' : 'var(--ok)'}">${r.c >= r.ca ? '+' : '−'}${pct(Math.abs(r.c - r.ca) / r.ca)}</span>` : (r.c > 0 ? 'novo' : '—'), r.n])).concat([tr(['<b>Total</b>', `<b>${brl(x.custos)}</b>`, '100%', `<b>${brl(x.custosAnt)}</b>`, '', `<b>${nLancDist(x.lanc)}</b>`])]), '') + '</div>');
   const bTxt = `${x.bol.length} ${x.bol.length === 1 ? 'boleto vence' : 'boletos vencem'} no mês`;
   corpo += painel('Juros pagos no mês', tb(['Origem', 'Qtd', 'Juros'], [tr(['Custos lançados', x.juros.nl, brl(x.juros.l)]), tr(['Boletos pagos no mês', x.juros.nb, brl(x.juros.b)]), tr(['Contas agendadas pagas no mês', x.juros.nc, brl(x.juros.c)]), tr(['<b>Total de juros</b>', `<b>${x.juros.nl + x.juros.nb + x.juros.nc}</b>`, `<b style="color:${x.juros.total > 0 ? 'var(--warn)' : 'var(--t1)'}">${brl(x.juros.total)}</b>`])], '')) + '\n  ';
   corpo += `<div class="duo">${painel('Boletos do mês', tb(['Situação', 'Qtd', 'Valor'], [tr(['Pagos', x.pagos.length, brl(somaB(x.pagos))]), tr(['A vencer', x.avc.length, brl(somaB(x.avc))]), tr(['<span style="color:var(--err)">Vencidos sem pagar</span>', x.venc.length, `<span style="color:var(--err)">${brl(somaB(x.venc))}</span>`]), tr(['<b>Total (' + bTxt + ')</b>', `<b>${x.bol.length}</b>`, `<b>${brl(somaB(x.bol))}</b>`])], ''))}
@@ -3703,7 +3706,7 @@ const CONF_ST = [['ok', 'OK'], ['falta', 'Não veio'], ['qtd', 'Quantidade difer
 async function carregarConfFunc() {
   const id = CONFERIR; confEst = { estado:'carregando' };
   try {
-    const d = await colConf().doc(id).get();
+    const d = await colConf().doc(id).get({ source:'server' });
     if (CONFERIR !== id) return;
     if (!d.exists) confEst = { estado:'nao' };
     else {
@@ -3740,6 +3743,8 @@ function renderConferir() {
   const topo = c ? `<h1 style="font-size:20px;margin:16px 0 4px">Conferência do pedido</h1><p class="muted" style="margin-bottom:16px">${esc(c.fornecedorNome || '')} · pedido de ${esc(dataBRfull(c.dataPedido))}</p>` : '';
   root.innerHTML = `<main class="cfpag">${logo('sm')}${topo}${E.estado === 'aberta' ? confFuncHTML(c) : `<p class="cfmsg" role="status">${esc(msg)}</p>${E.estado === 'erro' ? '<button class="btn" data-act="confTentar">Tentar de novo</button>' : ''}`}</main>`;
 }
+// gravação da ficha pelo funcionário: direta no servidor (o app não guarda para enviar depois)
+function confGravar(ref, dados) { return Rede.cru.update(ref, dados, ref.firestore); }
 async function enviarConfFunc(f, d) {
   const c = confEst && confEst.c, btn = f.querySelector('button[type=submit]'), av = f.querySelector('.alert');
   const erro = m => { av.className = 'alert err on'; av.textContent = m; f.dataset.confirma = ''; btn.textContent = 'Enviar conferência'; };
@@ -3759,11 +3764,14 @@ async function enviarConfFunc(f, d) {
     av.className = 'alert on'; av.textContent = `Confira antes de enviar: ${n('ok')} OK, ${n('falta')} não veio, ${n('qtd')} com quantidade diferente, ${n('tipo')} com tipo diferente. Depois de enviar não dá para mudar.`;
     f.dataset.confirma = '1'; btn.textContent = 'Confirmar envio'; return;
   }
-  btn.disabled = true;
+  btn.disabled = true; av.className = 'alert on'; av.textContent = 'Enviando… mantenha esta página aberta.';
   try {
-    await colConf().doc(c.id).update({ situacao:'enviada', resposta:{ nome:nome.slice(0, 60), itens, obs:String(d.obs || '').trim().slice(0, 500), enviadoEmMs:Date.now() } });
+    await window.confGravar(colConf().doc(c.id), { situacao:'enviada', resposta:{ nome:nome.slice(0, 60), itens, obs:String(d.obs || '').trim().slice(0, 500), enviadoEmMs:Date.now() } });
     confEst = { estado:'enviada', c:{ ...c, situacao:'enviada' }, fim:true }; renderConferir();
-  } catch (e) { btn.disabled = false; erro('Não foi possível enviar. ' + (/permission/i.test(String(e && (e.code || e.message))) ? 'O link pode ter vencido ou já ter sido usado.' : 'Confira a internet e tente de novo.')); }
+  } catch (e) {
+    if (/permission/i.test(String(e && (e.code || e.message)))) { confEst = null; carregarConfFunc(); return; } // mostra o estado real (cancelado, vencido, já enviado)
+    btn.disabled = false; erro('Não foi possível enviar. Confira a internet e tente de novo.');
+  }
 }
 let rapEtapa = null, rapUlt = null, rapN = 0;
 function rapFeito(valor, onde, setor) {

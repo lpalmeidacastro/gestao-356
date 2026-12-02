@@ -94,4 +94,32 @@ const fichas=()=>Object.entries(window.__M).filter(([k])=>k.startsWith('conferen
   fa=await clicaAte('[data-act=pedEntrega][data-id=A3]','form[data-form=confAplicar]');
   click('[data-act=confDescartar]'); await espera(()=>window.__M['conferencias/'+'D'.repeat(40)].situacao==='descartada');
   T('descartar: ficha descartada e pedido sem mudança', window.__M['conferencias/'+'D'.repeat(40)].situacao==='descartada' && window.__M[P+'pedidos/A3'].entregue===false && !window.__M[P+'pedidos/A3'].itens[0].recebido);
+  // ---------- revisão final ----------
+  // (3) link cancelado depois de aberto: o envio é recusado e a tela mostra o estado real
+  const CC='C'.repeat(40);
+  window.__M['conferencias/'+CC]={empresaId:'356',pedidoId:'A1',fornecedorNome:'Distribuidora Sol',dataPedido:'2026-11-19',itens:[{i:0,nome:'Saquê 720 ml',qtd:10}],expiraEmMs:Date.now()+1e6,situacao:'aberta'};
+  await abre(CC);
+  window.__M['conferencias/'+CC].situacao='cancelada';
+  const orig=window.confGravar; window.confGravar=()=>Promise.reject({code:'permission-denied',message:'Missing or insufficient permissions.'});
+  let fc=raiz().querySelector('form[data-form=confFunc]'); fc.querySelector('[name=nome]').value='Ana'; fc.querySelector('[name=st_0][value=ok]').checked=true;
+  sub(fc); await wait(200); sub(fc); await espera(()=>/cancelad/i.test(raiz().textContent));
+  T('revisão: envio recusado mostra "cancelado" (não "obrigado")', /cancelad/i.test(raiz().textContent) && !/obrigad/i.test(raiz().textContent));
+  // enquanto o servidor não confirma, não diz "obrigado"
+  window.__M['conferencias/'+CC].situacao='aberta'; let solta; window.confGravar=()=>new Promise(r=>{solta=r;});
+  await abre(CC); fc=raiz().querySelector('form[data-form=confFunc]'); fc.querySelector('[name=nome]').value='Ana'; fc.querySelector('[name=st_0][value=ok]').checked=true;
+  sub(fc); await wait(200); sub(fc); await wait(500);
+  T('revisão: sem confirmação do servidor não diz obrigado', !/obrigad/i.test(raiz().textContent) && /enviando/i.test(raiz().textContent));
+  solta(); await espera(()=>/obrigad/i.test(raiz().textContent));
+  T('revisão: com confirmação diz obrigado', /obrigad/i.test(raiz().textContent));
+  window.confGravar=orig; CONFERIR=null; delete raiz().dataset.confk; render(); await wait(800);
+  // (4) pedido editado depois do envio: respostas casam pelo nome do produto, não pela posição
+  const pe={id:'PE',fornecedorNome:'X',data:'2026-11-20',itens:[{nome:'Shoyu 1 L',qtd:10,preco:12,total:120},{nome:'Saquê 720 ml',qtd:10,preco:50,total:500}]};
+  const ce={id:'CE',dataPedido:'2026-11-20',itens:[{i:0,nome:'Saquê 720 ml',qtd:10},{i:1,nome:'Shoyu 1 L',qtd:10}],resposta:{nome:'Ana',itens:[{i:0,st:'qtd',qtd:7,tipo:'',obs:''},{i:1,st:'ok',qtd:10,tipo:'',obs:''}],obs:'',enviadoEmMs:Date.now()}};
+  const dv=document.createElement('div'); dv.innerHTML=verConfHTML(pe,ce);
+  T('revisão: casa pelo nome (Shoyu ok=10, Saquê veio 7)', dv.querySelector('[name=rec_0]').value==='10' && dv.querySelector('[name=rec_1]').value==='7');
+  T('revisão: resposta com i estranho não quebra', (()=>{ try{ const c2={...ce,resposta:{...ce.resposta,itens:[{i:'__proto__',st:'ok'}]}}; const d2=document.createElement('div'); d2.innerHTML=verConfHTML(pe,c2); return !d2.querySelector('[name=ok_0]').checked; }catch(e){return false;} })());
+  // editar o pedido mantém o "tipo diferente" já aplicado
+  const fx=document.createElement('form'); fx.innerHTML=itemPedHTML('F1',{nome:'Missô 500 g',qtd:3,preco:30,prodId:'z'},0);
+  const rr=lerItensPed(fx,'F1',{itens:[{prodId:'z',nome:'Missô 500 g',qtd:3,preco:30,total:90,recebido:true,qtdRecebida:0,subst:{nome:'Missô branco',qtd:3,preco:28}}]},false);
+  T('revisão: editar pedido mantém o produto trocado', !rr.erro && rr.itens[0].subst && rr.itens[0].subst.preco===28);
 }catch(e){T('ERRO '+e.message,false);} fim();})();

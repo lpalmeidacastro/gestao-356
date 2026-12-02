@@ -127,4 +127,10 @@ window.__M['pessoal/356/categorias/c1']={nome:'Mercado',tipo:'gasto',ordem:1}; w
   window.__pdf356=null; click('[data-act=lancPdf]'); await espera(()=>window.__pdf356);
   let ps=''; if(window.__pdf356) for(const c of window.__pdf356.bytes) ps+=String.fromCharCode(c);
   T('PDF dos lançamentos mostra o dividido', ps.includes('dividido em 3'));
+  // ---------- revisão final: contagem de lançamentos com partes no mesmo subsetor/categoria ----------
+  const LD2={id:'LD2',tipo:'custo',setor:'bebidas',categoria:'Mercadoria',valor:100,data:'2026-11-18',partes:[{setor:'bebidas',categoria:'Mercadoria',valor:50},{setor:'bebidas',categoria:'Mercadoria',valor:30},{setor:'cozinha',categoria:'Manutenção',valor:20}]};
+  const agC=agregarGastos(expandePartes([LD2]),'categoria','2026-11','dia');
+  T('revisão: análise conta o lançamento uma vez por categoria', agC.itens.find(x=>x.nome==='Mercadoria').n===1);
+  T('revisão: total de lançamentos da análise = 1', agC.nTotal===1);
+  T('revisão: nLancDist conta lançamentos distintos', nLancDist(expandePartes([LD2, {id:'S',valor:1}]))===2);
 }catch(e){T('ERRO '+e.message,false);} fim();})();
