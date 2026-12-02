@@ -83,4 +83,25 @@ window.__M['pessoal/356/categorias/c1']={nome:'Mercado',tipo:'gasto',ordem:1}; w
   T('pessoal: grava partes por categoria', !!M && M.partes.length===2 && M.partes[0].categoria===cs[0] && M.categoria===cs[1] && M.partes.every(x=>!('setor' in x)));
   f=await clicaAte('[data-act=pesNovo][data-t=entrada]','form[data-form=pessoal]');
   T('pessoal: entrada não divide', !f || f.querySelector('[data-act=divLigar]').closest('.hide') || f.querySelector('[data-act=divLigar]').classList.contains('hide'));
+  // ---------- Task 3: listas ----------
+  window.__M[P+'lancamentos/LD']={tipo:'custo',setor:'bebidas',categoria:'Mercadoria',valor:500,data:'2026-11-18',descricao:'Nota do atacado',forma:'pix',juros:0,criadoEm:{toMillis:()=>5},partes:[{setor:'bebidas',categoria:'Mercadoria',valor:200},{setor:'cozinha',categoria:'Mercadoria',valor:180},{setor:'conveniencia',categoria:'Manutenção',valor:120}]};
+  window.__M[PM+'movimentos/MD']={tipo:'gasto',valor:100,data:'2026-11-18',categoria:'Casa',descricao:'Feira e casa',forma:'pix',criadoEm:{toMillis:()=>5},partes:[{categoria:'Mercado',valor:40},{categoria:'Casa',valor:60}]};
+  Store.set({lanc:{...Store.s.lanc,chave:null,lista:null}, pes:{...Store.s.pes,chave:null,lista:null}});
+  const linhaDe=t=>Array.from(document.querySelectorAll('.brow:not(.hd)')).find(r=>r.textContent.includes(t));
+  location.hash='#/empresa'; await wait(1300);
+  click('[data-act=empSub][data-s=todos]'); await wait(800);
+  let r=linhaDe('Nota do atacado');
+  T('lista todos: total 500 e "dividido em 3"', !!r && /500,00/.test(r.querySelector('.bval').textContent) && /dividido em 3/.test(r.textContent));
+  click('[data-act=empSub][data-s=bebidas]'); await wait(800);
+  r=linhaDe('Nota do atacado');
+  T('lista Bebidas: 200 e "parte de R$ 500"', !!r && /200,00/.test(r.querySelector('.bval').textContent) && /parte de R\$\s?500,00/.test(r.textContent));
+  click('[data-act=empSub][data-s=cozinha]'); await wait(800);
+  r=linhaDe('Nota do atacado');
+  T('lista Cozinha: 180', !!r && /180,00/.test(r.querySelector('.bval').textContent));
+  T('cartão Gastos de Cozinha conta 180', /180,00/.test(document.querySelector('.rcards .rc .v').textContent));
+  click('[data-act=empSub][data-s=importados]'); await wait(800);
+  T('lista Importados: não aparece', !linhaDe('Nota do atacado'));
+  location.hash='#/pessoal'; await wait(1300);
+  r=linhaDe('Feira e casa');
+  T('pessoal: lista mostra total e "dividido em 2"', !!r && /100,00/.test(r.querySelector('.bval').textContent) && /dividido em 2/.test(r.textContent) && /2 categorias/.test(r.textContent));
 }catch(e){T('ERRO '+e.message,false);} fim();})();

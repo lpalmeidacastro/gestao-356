@@ -1622,6 +1622,18 @@ function divDesligar(f) {
   f.querySelector('[data-divwrap]').innerHTML = '';
   f.querySelector('[data-act=divLigar]').classList.remove('hide');
 }
+// lista de um subsetor: o lançamento dividido entra com a soma das partes daquele subsetor
+function lancDoSubsetor(lista, setId) {
+  const out = [];
+  (lista || []).forEach(l => {
+    if (!(Array.isArray(l.partes) && l.partes.length > 1)) { if (l.setor === setId) out.push(l); return; }
+    const ps = l.partes.filter(p => p.setor === setId); if (!ps.length) return;
+    out.push({ ...l, valor:ps.reduce((a, p) => a + cent(p.valor), 0) / 100, categoria:[...new Set(ps.map(p => p.categoria))].join(', '), _total:l.valor, _nPartes:l.partes.length });
+  });
+  return out;
+}
+const ehDividido = x => !!(x && Array.isArray(x.partes) && x.partes.length > 1);
+const notaDiv = x => x._total != null ? 'parte de ' + brl(x._total) : ehDividido(x) ? 'dividido em ' + x.partes.length : '';
 function trocaNoLugar(lista, id, novo, mud) {
   if (!id) return novo ? lista.concat([novo]) : lista;
   const i = lista.findIndex(x => x.id === id);
@@ -2154,14 +2166,14 @@ function setorHTML(s, set) {
   }
   const erro = L.erro ? `<div class="alert err on" role="alert">${esc(L.erro)} <button class="btn ghost" data-act="lancRecarregar" style="height:32px;padding:0 8px">Tentar de novo</button></div>` : '';
   if (L.chave !== L.mes || !L.lista || !Store.s.vendas.porMes) return head + erro + `<div class="stack">${tabs}${sk}</div>`;
-  const ls = porLancamento(L.lista.filter(selS));
+  const ls = porLancamento(todos ? L.lista : lancDoSubsetor(L.lista, set.id));
   const gs = ls.filter(x => x.tipo === 'custo'), c = somaK(gs, 'valor'), v = vendaDoMes(L.mes), res = v - c;
   const maior = gs.slice().sort((a, b) => (Number(b.valor) || 0) - (Number(a.valor) || 0))[0];
   const cards = todos
     ? `<div class="rcards">${cardE('var(--ok)', 'Vendas', brl(v), temVendaMes(L.mes) ? 'total da loja no mês' : 'registre em "Venda do mês"')}${cardE('var(--err)', 'Gastos', brl(c), nBolL(gs.length))}${cardE('var(--pur)', 'Resultado', brl(res), res >= 0 ? 'vendas menos gastos' : 'no vermelho')}${cardE('var(--warn)', 'Margem', v > 0 ? pct(res / v) : '—', v > 0 ? 'resultado ÷ vendas' : 'sem venda do mês')}</div>`
     : `<div class="rcards">${cardE('var(--err)', 'Gastos', brl(c), nBolL(gs.length))}${cardE('var(--warn)', 'Maior gasto', maior ? brl(maior.valor) : '—', maior ? esc(maior.fornecedorNome || maior.descricao || maior.categoria || '') + ' · ' + dataBR(maior.data) : 'sem gastos no mês')}</div>`;
   const rows = ls.map(x => `<div class="brow fp" role="row">
-      <div class="bnome"><b title="${esc(x.fornecedorNome || x.descricao || x.categoria)}">${esc(x.fornecedorNome || x.descricao || x.categoria || 'Sem descrição')}</b><span>${[todos ? nomeSetor(x.setor) : '', x.fornecedorNome && x.descricao ? x.descricao : '', x.categoria || '', Number(x.juros) > 0 ? 'juros ' + brl(x.juros) : ''].filter(Boolean).map(esc).join(' · ')}${x.forma ? `<i class="mo"> · ${esc(formaNome(x.forma))}</i>` : ''}</span></div>
+      <div class="bnome"><b title="${esc(x.fornecedorNome || x.descricao || x.categoria)}">${esc(x.fornecedorNome || x.descricao || x.categoria || 'Sem descrição')}</b><span>${[notaDiv(x), todos && !ehDividido(x) ? nomeSetor(x.setor) : '', x.fornecedorNome && x.descricao ? x.descricao : '', ehDividido(x) && todos ? '' : x.categoria || '', Number(x.juros) > 0 ? 'juros ' + brl(x.juros) : ''].filter(Boolean).map(esc).join(' · ')}${x.forma ? `<i class="mo"> · ${esc(formaNome(x.forma))}</i>` : ''}</span></div>
       <div class="bven">${dataBR(x.data)}</div><div class="bval">${brl(x.valor)}</div><div class="bfp">${esc(formaNome(x.forma) || '—')}</div><div class="bst">${badgeTipo(x.tipo)}</div>
       <div class="bact"><button class="ib ${x.temComprovante ? 'tem' : ''}" data-act="lcComprovante" data-id="${esc(x.id)}" aria-label="${x.temComprovante ? 'Ver foto da nota' : 'Anexar foto da nota'}">${ico('camera')}</button>
         <button class="ib" data-act="lancEditar" data-id="${esc(x.id)}" aria-label="Editar lançamento">${ico('edit')}</button></div></div>`).join('');
@@ -3139,7 +3151,7 @@ function pessoalHTML(s) {
   const barras = porCat.length ? `<section class="panel" style="margin:0"><div class="ph2"><h3>Gastos por categoria</h3></div><div class="pb" style="display:flex;flex-direction:column;gap:14px">${porCat.map(([c, v]) => `<div class="meta"><div class="r"><span>${esc(c)}</span><b>${brl(v)} · ${pct(tg > 0 ? v / tg : 0)}</b></div><div class="trk" aria-hidden="true"><div style="width:${tg > 0 ? Math.max(2, Math.round(v / tg * 100)) : 0}%"></div></div></div>`).join('')}</div></section>` : '';
   const ls = porLancamento(P.lista.filter(x => P.filtro === 'todos' || x.tipo === P.filtro));
   const rows = ls.map(x => `<div class="brow fp" role="row">
-      <div class="bnome"><b title="${esc(x.descricao || x.categoria)}">${esc(x.descricao || x.categoria || 'Sem descrição')}</b><span>${esc(x.categoria || '')}${Number(x.juros) > 0 ? ' · juros ' + esc(brl(x.juros)) : ''}${x.forma ? `<i class="mo"> · ${esc(formaNome(x.forma))}</i>` : ''}</span></div>
+      <div class="bnome"><b title="${esc(x.descricao || x.categoria)}">${esc(x.descricao || x.categoria || 'Sem descrição')}</b><span>${ehDividido(x) ? esc(notaDiv(x) + ' · ' + x.partes.length + ' categorias') : esc(x.categoria || '')}${Number(x.juros) > 0 ? ' · juros ' + esc(brl(x.juros)) : ''}${x.forma ? `<i class="mo"> · ${esc(formaNome(x.forma))}</i>` : ''}</span></div>
       <div class="bven">${dataBR(x.data)}</div><div class="bval" style="color:${x.tipo === 'entrada' ? 'var(--ok)' : 'var(--t1)'}">${x.tipo === 'entrada' ? '+' : '−'}${brl(x.valor)}</div><div class="bfp">${esc(formaNome(x.forma) || '—')}</div><div class="bst"><span class="badge ${x.tipo === 'entrada' ? 'ok' : ''}">${x.tipo === 'entrada' ? 'Entrada' : 'Gasto'}</span></div>
       <div class="bact noprint"><button class="ib ${x.nAnexos > 0 ? 'tem' : ''}" data-act="pesAnexos" data-id="${esc(x.id)}" aria-label="${x.nAnexos > 0 ? 'Ver anexos' : 'Anexar foto ou arquivo'}">${ico('clip')}</button><button class="ib" data-act="pesEditar" data-id="${esc(x.id)}" aria-label="Editar">${ico('edit')}</button></div></div>`).join('');
   const lista = `<section class="panel" style="margin:0"><div class="ph2"><h3>Movimentos de ${esc(mesNome(mes, true).toLowerCase())}</h3></div><div role="table" class="compacto" style="--act:100px">
