@@ -86,7 +86,7 @@ window.__M['pessoal/356/categorias/c1']={nome:'Mercado',tipo:'gasto',ordem:1}; w
   // ---------- Task 3: listas ----------
   window.__M[P+'lancamentos/LD']={tipo:'custo',setor:'bebidas',categoria:'Mercadoria',valor:500,data:'2026-11-18',descricao:'Nota do atacado',forma:'pix',juros:0,criadoEm:{toMillis:()=>5},partes:[{setor:'bebidas',categoria:'Mercadoria',valor:200},{setor:'cozinha',categoria:'Mercadoria',valor:180},{setor:'conveniencia',categoria:'Manutenção',valor:120}]};
   window.__M[PM+'movimentos/MD']={tipo:'gasto',valor:100,data:'2026-11-18',categoria:'Casa',descricao:'Feira e casa',forma:'pix',criadoEm:{toMillis:()=>5},partes:[{categoria:'Mercado',valor:40},{categoria:'Casa',valor:60}]};
-  Store.set({lanc:{...Store.s.lanc,chave:null,lista:null}, pes:{...Store.s.pes,chave:null,lista:null}});
+  Store.set({lanc:{...Store.s.lanc,chave:null,lista:null}, pes:{...Store.s.pes,chave:null,lista:null,histChave:null}});
   const linhaDe=t=>Array.from(document.querySelectorAll('.brow:not(.hd)')).find(r=>r.textContent.includes(t));
   location.hash='#/empresa'; await wait(1300);
   click('[data-act=empSub][data-s=todos]'); await wait(800);
@@ -104,4 +104,27 @@ window.__M['pessoal/356/categorias/c1']={nome:'Mercado',tipo:'gasto',ordem:1}; w
   location.hash='#/pessoal'; await wait(1300);
   r=linhaDe('Feira e casa');
   T('pessoal: lista mostra total e "dividido em 2"', !!r && /100,00/.test(r.querySelector('.bval').textContent) && /dividido em 2/.test(r.textContent) && /2 categorias/.test(r.textContent));
+  // ---------- Task 4: somas ----------
+  Object.keys(window.__M).forEach(k=>{ if((k.startsWith(P+'lancamentos/')&&!k.endsWith('/LD'))||(k.startsWith(PM+'movimentos/')&&!k.endsWith('/MD'))) delete window.__M[k]; });
+  const rowTxt=(lbl)=>{const tr=Array.from(document.querySelectorAll('table tr, [role=row]')).find(x=>x.firstElementChild&&x.firstElementChild.textContent.trim().startsWith(lbl)); return tr?tr.textContent:'';};
+  const panelTxt=h=>{const p=Array.from(document.querySelectorAll('section.panel')).find(x=>(x.querySelector('h3')||{}).textContent===h); return p?p.textContent:'';};
+  location.hash='#/relatorios'; await wait(1800);
+  const gsub=panelTxt('Gastos por subsetor');
+  T('relatório: Gastos por subsetor com as partes', /Bebidas[^C]*R\$\s?200,00/.test(gsub.replace(/\s+/g,' ')) || /Bebidas.*200,00/.test(gsub));
+  T('relatório: Cozinha recebe 180 e Conveniência 120', /Cozinha[^A-Z]*R\$\s?180,00/.test(gsub) && /Conveni[êe]ncia[^A-Z]*R\$\s?120,00/.test(gsub));
+  T('relatório: total do mês não dobra (500 de gastos)', /R\$\s?500,00/.test(document.querySelector('.rcards').textContent));
+  click('[data-act=relAng][data-a=categoria]'); await wait(600);
+  T('relatório: análise por categoria inclui Manutenção 120', /Manuten[çc][ãa]o[^A-Z]*R\$\s?120,00/.test(document.getElementById('root').textContent));
+  click('[data-act=relEsc][data-e=bebidas]'); await wait(1000);
+  T('relatório de Bebidas: gastos = 200', /R\$\s?200,00/.test(document.querySelector('.rcards .rc .v').textContent));
+  location.hash='#/painel'; await wait(1800);
+  T('painel: cartão Bebidas com 200', /Bebidas[\s\S]{0,80}R\$\s?200,00/.test(document.getElementById('root').textContent));
+  location.hash='#/pessoal'; await wait(1500);
+  const an=document.getElementById('root').textContent;
+  T('pessoal: análise por categoria com 40 e 60', /Mercado[^A-Z]*R\$\s?40,00/.test(an) && /Casa[^A-Z]*R\$\s?60,00/.test(an));
+  T('juros: expandePartes não dobra', expandePartes([{id:'j',valor:10,juros:3,partes:[{setor:'a',categoria:'x',valor:5},{setor:'b',categoria:'y',valor:5}]}]).reduce((a,x)=>a+x.juros,0)===3);
+  location.hash='#/empresa'; await wait(1300); click('[data-act=empSub][data-s=todos]'); await wait(800);
+  window.__pdf356=null; click('[data-act=lancPdf]'); await espera(()=>window.__pdf356);
+  let ps=''; if(window.__pdf356) for(const c of window.__pdf356.bytes) ps+=String.fromCharCode(c);
+  T('PDF dos lançamentos mostra o dividido', ps.includes('dividido em 3'));
 }catch(e){T('ERRO '+e.message,false);} fim();})();

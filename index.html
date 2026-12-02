@@ -946,12 +946,12 @@ async function rodarTestes(suite) {
 //                    metas/{setor_AAAA-MM} {vendas}   energia/{AAAA-MM_loja} {mes, loja, consumo, injetado, semDesconto, pagoUsina, pagoEnel}
 function somar(docs) {
   const t = { vendas:0, custos:0, n:0, set:{}, sem:{ vendas:[0,0,0,0], custos:[0,0,0,0] } };
-  docs.forEach(d => {
-    const x = d.data();
+  // lançamento dividido: cada parte soma no seu subsetor; a contagem (n) conta o lançamento uma vez
+  expandePartes(docs.map(d => ({ id:d.id, ...d.data() }))).forEach(x => {
     const k = x.tipo === 'custo' ? 'custos' : null;
     if (!k) return;
     const v = Number(x.valor) || 0;
-    t[k] += v; t.n++;
+    t[k] += v; if (!x._parteDe || x._k === 0) t.n++;
     const s = t.set[x.setor] || (t.set[x.setor] = { vendas:0, custos:0 });
     s[k] += v;
     const dia = parseInt(String(x.data).slice(8, 10), 10) || 1;
@@ -1551,7 +1551,7 @@ function expandePartes(lista) {
   (lista || []).forEach(l => {
     if (!(l && Array.isArray(l.partes) && l.partes.length > 1)) { out.push(l); return; }
     const n = l.partes.length;
-    l.partes.forEach((p, k) => out.push({ ...l, setor:p.setor === undefined ? l.setor : p.setor, categoria:p.categoria, valor:Number(p.valor) || 0, juros:k === 0 ? l.juros : 0, _parteDe:l.id, _total:l.valor, _nPartes:n }));
+    l.partes.forEach((p, k) => out.push({ ...l, setor:p.setor === undefined ? l.setor : p.setor, categoria:p.categoria, valor:Number(p.valor) || 0, juros:k === 0 ? l.juros : 0, _parteDe:l.id, _k:k, _total:l.valor, _nPartes:n }));
   });
   return out;
 }
@@ -2950,7 +2950,7 @@ async function carregarRel() {
     ]);
     const ar = q => q.docs.map(d => ({ id:d.id, ...d.data() })), metas = {};
     mq.docs.forEach(d => { metas[d.id] = Number(d.data().vendas) || 0; });
-    const hist = ar(lq).filter(x => x.tipo === 'custo');
+    const hist = expandePartes(ar(lq).filter(x => x.tipo === 'custo'));
     const dados = { hist, vendaMes:vq.exists ? Number(vq.data().valor) || 0 : 0, lanc:hist.filter(x => (x.data || '').slice(0, 7) === mes), boletos:ar(bq), pres:Object.values(pres), free:ar(fq), energia:ar(eq).filter(x => x.loja), metas, prod:ar(pq), tar:ar(tq), bolPg:ar(bpq), contasPg:ar(cpq), contasDefs:ar(cdq) };
     if (Store.s.rel.mes === mes) Store.set({ rel:{ ...Store.s.rel, dados, chave:mes, erro:null } });
   } catch (e) { console.error(e); if (Store.s.rel.mes === mes) Store.set({ rel:{ ...Store.s.rel, dados:null, chave:mes, erro:'Não foi possível montar o relatório. ' + msgErro(e) } }); }
@@ -3103,7 +3103,7 @@ async function carregarGastosPes(mes) {
   pesHistBusca = mes;
   try {
     const q = await colPes().where('data', '>=', mesAdd(mes, -12) + '-01').where('data', '<', mesAdd(mes, 1) + '-01').get();
-    const hist = q.docs.map(d => ({ id:d.id, ...d.data() })).filter(x => x.tipo === 'gasto');
+    const hist = expandePartes(q.docs.map(d => ({ id:d.id, ...d.data() })).filter(x => x.tipo === 'gasto'));
     if (Store.s.pes.mes === mes) Store.set({ pes:{ ...Store.s.pes, hist, histChave:mes } });
   } catch (e) { console.error(e); Store.set({ pes:{ ...Store.s.pes, hist:[], histChave:mes } }); }
   finally { pesHistBusca = null; }
@@ -3142,7 +3142,7 @@ function pessoalHTML(s) {
   const sug = semCats ? `<div class="box noprint"><div class="bh" style="margin:0"><div><h2>Comece pelas categorias</h2><p class="muted" style="font-size:13px;margin-top:4px">Use a lista sugerida (moradia, mercado, saúde, lazer, aluguéis recebidos e outras) e depois adicione ou tire o que quiser em "Categorias".</p></div><button class="btn pri" data-act="pesCatSug">Usar lista sugerida</button></div></div>` : '';
   const g = P.lista.filter(x => x.tipo === 'gasto'), en = P.lista.filter(x => x.tipo === 'entrada');
   const tg = somaK(g, 'valor'), te = somaK(en, 'valor'), sal = te - tg;
-  const porCat = Object.entries(g.reduce((o, x) => { const c = x.categoria || 'Sem categoria'; o[c] = (o[c] || 0) + (Number(x.valor) || 0); return o; }, {})).sort((a, b) => b[1] - a[1]);
+  const porCat = Object.entries(expandePartes(g).reduce((o, x) => { const c = x.categoria || 'Sem categoria'; o[c] = (o[c] || 0) + (Number(x.valor) || 0); return o; }, {})).sort((a, b) => b[1] - a[1]);
   const card = (c, l, v, q) => `<div class="rc est"><span class="l"><span class="dot" style="background:${c}"></span>${l}</span><span class="v">${v}</span><span class="q">${q}</span></div>`;
   const cards = `<div class="rcards">${card('var(--ok)', 'Entradas', brl(te), nLanc(en.length))}${card('var(--err)', 'Gastos', brl(tg), nLanc(g.length))}${card('var(--pur)', 'Saldo do mês', `<span style="color:${sal >= 0 ? 'var(--ok)' : 'var(--err)'}">${brl(sal)}</span>`, sal >= 0 ? 'entradas − gastos' : 'gastou mais do que entrou')}${card('var(--warn)', 'Maior gasto', porCat.length ? esc(porCat[0][0]) : '—', porCat.length ? brl(porCat[0][1]) + ' · ' + pct(tg > 0 ? porCat[0][1] / tg : 0) : 'sem gastos no mês')}</div>`;
   const cpP = Object.values((s.contasP && s.contasP.pag) || {}).filter(p => p.pago && (p.pagoEm || '').slice(0, 7) === mes && Number(p.juros) > 0);
