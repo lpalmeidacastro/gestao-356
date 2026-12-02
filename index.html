@@ -880,6 +880,31 @@ async function criarConta({ nome, email, senha, convite }) {
 }
 
 /* ============ diagnóstico das regras (roda com a conta de quem está logado) ============ */
+// Diagnóstico da conferência sem login: usa uma 2ª conexão do Firebase, sem usuário
+let semLoginApp = null;
+const dbSemLogin = () => { if (!semLoginApp) semLoginApp = firebase.initializeApp(FB, 'semLogin'); return semLoginApp.firestore(); };
+function testesConferencia(uid) {
+  const T = (nome, esperado, fn) => ({ nome, esperado, fn });
+  const c1 = novoCodigo(), c2 = novoCodigo(), ficha = (exp) => ({ empresaId:EMPRESA, pedidoId:'diag', fornecedorNome:'Diagnóstico', dataPedido:'2026-01-01', itens:[{ i:0, nome:'Item de teste', qtd:1 }], criadoPorUid:uid, criadoEm:TS(), expiraEmMs:exp, situacao:'aberta' });
+  const resp = () => ({ situacao:'enviada', resposta:{ nome:'Diagnóstico', itens:[{ i:0, st:'ok', qtd:1, tipo:'', obs:'' }], obs:'', enviadoEmMs:Date.now() } });
+  const sl = id => dbSemLogin().doc('conferencias/' + id);
+  return [
+    T('Conferência: membro cria ficha', 'permitir', async () => { await db.doc('conferencias/' + c1).set(ficha(Date.now() + 10 * 60000)); return db.doc('conferencias/' + c2).set(ficha(Date.now() + 1500)); }),
+    T('Conferência sem login: listar fichas', 'negar', () => dbSemLogin().collection('conferencias').get()),
+    T('Conferência sem login: ler a ficha pelo código', 'permitir', () => sl(c1).get()),
+    T('Conferência sem login: ler um pedido', 'negar', () => dbSemLogin().doc(`empresas/${EMPRESA}/pedidos/diag`).get()),
+    T('Conferência sem login: mudar o pedido da ficha', 'negar', () => sl(c1).update({ pedidoId:'outro' })),
+    T('Conferência sem login: enviar a ficha aberta', 'permitir', () => sl(c1).update(resp())),
+    T('Conferência sem login: reenviar ficha já enviada', 'negar', () => sl(c1).update(resp())),
+    T('Conferência sem login: enviar ficha vencida', 'negar', async () => { await new Promise(r => setTimeout(r, 1800)); return sl(c2).update(resp()); }),
+    T('Conferência: membro descarta a ficha', 'permitir', async () => { await db.doc('conferencias/' + c2).update({ situacao:'descartada', aplicadaPorUid:uid, aplicadaEm:TS() }); return db.doc('conferencias/' + c1).update({ situacao:'descartada', aplicadaPorUid:uid, aplicadaEm:TS() }); })
+  ];
+}
+// código da ficha: 40 caracteres aleatórios (impossível de adivinhar)
+function novoCodigo(n = 40) {
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', b = new Uint8Array(n); crypto.getRandomValues(b);
+  return Array.from(b, x => A[x % 62]).join('');
+}
 function suiteDeTestes(perfil, user) {
   const adm = ehAdminFixo(user) && user.emailVerified;
   const uid = user.uid;
@@ -918,7 +943,9 @@ function suiteDeTestes(perfil, user) {
       T('Empresa: mudar o dono do cadastro', 'negar', () => db.doc('empresas/' + EMPRESA).update({ criadoPorUid:'x' })),
       T('Convite com validade de 9 dias', 'negar', () => db.doc('convites/' + novoId()).set({ empresaId:EMPRESA, expiraEmMs:Date.now() + 9*864e5, criadoPorUid:uid, usadoPorUid:null })),
       T('Convite normal (vence em 1 segundo)', 'permitir', () => db.doc('convites/' + novoId()).set({ empresaId:EMPRESA, expiraEmMs:Date.now() + 1000, criadoPorUid:uid, usadoPorUid:null })),
-      T('Listar todos os convites', 'negar', () => db.collection('convites').get())
+      T('Listar todos os convites', 'negar', () => db.collection('convites').get()),
+      // v3: ficha da conferência do pedido (link sem login)
+      ...testesConferencia(uid)
     ]);
   }
   return comum.concat([
