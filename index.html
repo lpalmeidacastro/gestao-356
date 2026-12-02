@@ -593,7 +593,7 @@ firebase.initializeApp(FB);
 const auth = firebase.auth();
 const db = firebase.firestore();
 const TS = () => firebase.firestore.FieldValue.serverTimestamp();
-const APP_VERSAO = 'g356-v45'; // igual ao VERSAO do sw.js (o teste confere)
+const APP_VERSAO = 'g356-v46'; // igual ao VERSAO do sw.js (o teste confere)
 
 /* ============ rede lenta e sem internet ============ */
 // 1) O banco fica guardado no aparelho: abre e mostra dados mesmo sem internet.
@@ -2893,7 +2893,7 @@ const dataAdd = (iso, n) => { const [y, m, d] = iso.split('-').map(Number), x = 
 function lembretesHTML(s) {
   const S = s.lemb, hoje = hojeStr();
   const head = `<div class="ph"><div><div class="ctx">Controle · cada lembrete avisa no celular de quem você escolher</div><h1>Lembretes</h1></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="lembNovo">+ Novo lembrete</button></div></div>`;
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="calAbrir">Ver no Apple Watch</button><button class="btn pri" data-act="lembNovo">+ Novo lembrete</button></div></div>`;
   const erro = S.erro ? `<div class="alert err on" role="alert">${esc(S.erro)} <button class="btn ghost" data-act="lembRecarregar" style="height:32px;padding:0 8px">Tentar de novo</button></div>` : '';
   const avisoAparelho = !avisosOn() ? `<div class="box" style="margin-bottom:16px">${avisosBox()}</div>` : '';
   if (S.lista === null) return head + `<div class="stack"><div class="skbox" style="height:160px"></div></div>`;
@@ -3859,6 +3859,50 @@ async function exportarTudo() {
   });
   return { formato:'g356-copia-v1', app:APP_VERSAO, geradoEm:new Date().toISOString(), por:(Store.s.user && Store.s.user.email) || '', total:Object.keys(docs).length, docs };
 }
+/* ============ calendário assinado: tarefas e lembretes no iPhone e no Apple Watch ============ */
+// O servidor (funcoes/calendario) cria um link só desta pessoa; o app guarda o link neste aparelho (g356-cal-url-{uid}).
+const CAL_URL = 'https://southamerica-east1-gestao-356.cloudfunctions.net/calendario';
+let calEstado = { pass:'' , erro:'' };
+const calChave = () => 'g356-cal-url-' + ((Store.s.user && Store.s.user.uid) || '');
+const calGuardado = () => { try { return localStorage.getItem(calChave()) || ''; } catch (e) { return ''; } };
+function calHTML() {
+  const u = calGuardado(), E = calEstado;
+  const erro = E.erro ? `<div class="alert err on" role="alert">${esc(E.erro)}</div>` : '';
+  const explica = `<p style="font-size:14px;margin-bottom:12px">Suas <b>tarefas da empresa</b> (com prazo) e os <b>lembretes feitos para você</b> aparecem no app Calendário do iPhone e do Apple Watch, e no mostrador do relógio. Tarefas atrasadas aparecem no dia de hoje. Nada do Pessoal entra.</p>`;
+  if (!u) return explica + `<p class="muted" style="font-size:13px;margin-bottom:12px">O app cria um link só seu. Quem tiver o link vê as tarefas, então não compartilhe.</p>${erro}
+    <div class="acoes"><button class="btn pri full" data-act="calGerar" ${E.pass === 'gerando' ? 'disabled' : ''}>${E.pass === 'gerando' ? 'Gerando…' : 'Gerar meu link'}</button></div>`;
+  const web = u.replace(/^https:/, 'webcal:');
+  if (E.pass === 'trocar') return `<p style="font-size:14px;margin-bottom:16px">Trocar o link? O calendário assinado com o link antigo para de atualizar; depois de trocar, assine de novo no iPhone (e apague o calendário antigo em Ajustes > Calendário > Contas).</p>${erro}
+    <div class="acoes"><button class="btn pri full" data-act="calTrocarOk">Trocar link</button><button class="btn full" data-act="calAbrir">Cancelar</button></div>`;
+  if (E.pass === 'desligar') return `<p style="font-size:14px;margin-bottom:16px">Desligar? O calendário para de atualizar no iPhone e no relógio. Depois apague-o em Ajustes > Calendário > Contas.</p>${erro}
+    <div class="acoes"><button class="btn bad full" data-act="calDesligarOk">Desligar calendário</button><button class="btn full" data-act="calAbrir">Cancelar</button></div>`;
+  return explica + `<ol style="font-size:14px;margin:0 0 12px 20px;display:grid;gap:6px">
+      <li>No <b>iPhone</b>, toque em <b>Assinar no iPhone</b> e confirme em <b>Assinar</b> e depois <b>Adicionar</b>.</li>
+      <li>O calendário "356 · Tarefas" aparece no Calendário do iPhone e, sozinho, no <b>Apple Watch</b>.</li>
+      <li>Para ver no mostrador: toque e segure o mostrador do relógio > Editar > escolha o espaço > <b>Calendário</b>.</li></ol>
+    <p class="muted" style="font-size:13px;margin-bottom:12px">O iPhone atualiza sozinho, em geral de 15 em 15 minutos. Não deu certo? Copie o link e cole em Ajustes > Calendário > Contas > Adicionar conta > Outra > Adicionar calendário assinado.</p>${erro}
+    <div class="acoes"><a class="btn pri full" href="${esc(web)}" style="text-decoration:none">Assinar no iPhone</a><button class="btn full" data-act="calCopiar">Copiar link</button>
+      <button class="btn full" data-act="calTrocar">Trocar link</button><button class="btn bad full" data-act="calDesligar">Desligar</button></div>`;
+}
+function calMostra() { abrirModal('Tarefas no Apple Watch', calHTML()); }
+async function calPedir(acao) {
+  const tok = await auth.currentUser.getIdToken();
+  const r = await fetch(CAL_URL, { method:'POST', headers:{ 'Authorization':'Bearer ' + tok, 'Content-Type':'application/json' }, body:JSON.stringify({ acao }) });
+  let d = {}; try { d = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(d.erro || 'Erro no servidor. Tente de novo.');
+  return d;
+}
+async function calGerar() {
+  calEstado = { pass:'gerando', erro:'' }; calMostra();
+  try {
+    if (semRede()) throw new Error('Sem internet agora. Tente quando a internet voltar.');
+    const d = await calPedir('gerar');
+    if (!d.url || !/^https:\/\//.test(d.url)) throw new Error('Erro no servidor. Tente de novo.');
+    try { localStorage.setItem(calChave(), d.url); } catch (e) {}
+    calEstado = { pass:'', erro:'' };
+  } catch (e) { calEstado = { pass:'', erro:msgErro(e) }; }
+  calMostra();
+}
 function copiaBox() {
   if (!ehAdminFixo(Store.s.user)) return '';
   return `<div class="box" style="margin-top:16px"><div class="avisos"><span style="font-size:12px;color:var(--t3)">Cópia de segurança</span>
@@ -4672,6 +4716,17 @@ const acoes = {
     } catch (e) { aviso('Não foi possível criar o link. ' + msgErro(e)); }
     finally { el.disabled = false; }
   },
+  calAbrir() { calEstado = { pass:'', erro:'' }; calMostra(); },
+  calGerar() { calGerar(); },
+  calTrocar() { calEstado = { pass:'trocar', erro:'' }; calMostra(); },
+  calTrocarOk() { calGerar(); },
+  calDesligar() { calEstado = { pass:'desligar', erro:'' }; calMostra(); },
+  async calDesligarOk() {
+    try { await calPedir('desligar'); try { localStorage.removeItem(calChave()); } catch (e) {} calEstado = { pass:'', erro:'' }; }
+    catch (e) { calEstado = { pass:'desligar', erro:msgErro(e) }; }
+    calMostra();
+  },
+  calCopiar(el) { const u = calGuardado(); if (!u) return; (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => { el.textContent = 'Link copiado'; }).catch(() => { prompt('Copie o link:', u); }); },
   confCopiar(el) { const u = confLinkAtual; if (!u) return; (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => { el.textContent = 'Link copiado'; }).catch(() => { prompt('Copie o link:', u); }); },
   confTentar() { confEst = null; render(); },
   pesTipo(el) {

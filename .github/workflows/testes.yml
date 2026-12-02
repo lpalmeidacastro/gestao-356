@@ -32,5 +32,7 @@ jobs:
         run: node testes/backup.test.mjs
       - name: Regras dos avisos dos Lembretes
         run: node testes/lembretes.test.mjs
+      - name: Testes do calendário (Apple Watch)
+        run: node testes/calendario.test.mjs
       - name: Testes do app no Chrome
         run: bash testes/suite.sh

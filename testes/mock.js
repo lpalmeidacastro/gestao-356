@@ -49,7 +49,7 @@ M[P+'contasPag/c1_'+mprev]={contaId:'c1',mes:mprev,pago:true,pagoEm:mprev+'-10',
 
 M['pessoal/356/contas/pc1']={descricao:'Cartão de crédito',setor:'pessoal',valor:1800,recorrente:true,dia:15,inicio:mes,vencimento:null,ativa:true};
 M['pessoal/356/contas/pc2']={descricao:'Escola',setor:'pessoal',valor:950,recorrente:true,dia:5,inicio:mes,vencimento:null,ativa:true};
-const user={uid:'u1',email:papel==='admin'?'lpacastro@hotmail.com':'g@x.com',emailVerified:true,displayName:'Luiz Paulo'};
+const user={uid:'u1',email:papel==='admin'?'lpacastro@hotmail.com':'g@x.com',emailVerified:true,displayName:'Luiz Paulo',getIdToken:async()=>'tok-teste'};
 window.__log=[];
 // classes parecidas com as do Firebase compat (o app troca get/set/update/delete/commit nelas)
 class DocumentReference{
