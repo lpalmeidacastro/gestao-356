@@ -539,6 +539,13 @@ table th:not(:first-child),table td:not(:first-child){text-align:center!importan
 .divacoes{display:flex;gap:8px;flex-wrap:wrap}
 .divsoma{font-size:13px;margin:0}.divsoma.ok{color:var(--ok)}.divsoma.falta{color:var(--warn)}
 @media (max-width:560px){.divrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.divrow [data-k=valor]{grid-column:1}.divrow.pes{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.divrow.pes [data-k=cat]{grid-column:1/-1}}
+.cfpag{max-width:640px;margin:0 auto;padding:24px 16px 48px}
+.cfit{border:1px solid var(--line);border-radius:10px;padding:12px;margin:0 0 12px;min-width:0}
+.cfit legend{display:flex;gap:8px;align-items:baseline;padding:0 4px}.cfit legend span{color:var(--t3);font-size:13px}
+.cfops{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:4px 0 10px}
+.cfop{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;font-size:14px;cursor:pointer}
+.cfop input{width:18px;height:18px}
+.cfmsg{font-size:16px;margin:24px 0}
 </style>
 </head>
 <body>
@@ -3620,6 +3627,74 @@ async function aposPagina(id, s) {
    Segundo ícone na tela inicial: abre só o formulário de Novo lançamento (o mesmo do app).
    A tela só redesenha quando muda de etapa (carregando → formulário → lançado), para não apagar o que está sendo digitado. */
 const RAPIDO = /[?&]lancar\b/.test(location.search);
+/* ============ conferência do pedido pelo funcionário da loja (link sem login, ?conferir=CÓDIGO) ============ */
+let CONFERIR = new URLSearchParams(location.search).get('conferir'), confEst = null;
+const CONF_ST = [['ok', 'OK'], ['falta', 'Não veio'], ['qtd', 'Quantidade diferente'], ['tipo', 'Tipo diferente']];
+async function carregarConfFunc() {
+  const id = CONFERIR; confEst = { estado:'carregando' };
+  try {
+    const d = await colConf().doc(id).get();
+    if (CONFERIR !== id) return;
+    if (!d.exists) confEst = { estado:'nao' };
+    else {
+      const c = { id:d.id, ...d.data() };
+      confEst = { estado:c.situacao === 'aberta' ? (Number(c.expiraEmMs) < Date.now() ? 'vencida' : 'aberta') : c.situacao === 'cancelada' ? 'cancelada' : 'enviada', c };
+    }
+  } catch (e) { confEst = { estado:/permission/i.test(String(e && (e.code || e.message))) ? 'nao' : 'erro', msg:msgErro(e) }; }
+  renderConferir();
+}
+function confFuncHTML(c) {
+  const it = (c.itens || []).map(x => `<fieldset class="cfit" data-cfit="${x.i}"><legend><b>${esc(x.nome)}</b><span>pedido ${esc(fmtQtd(x.qtd))}</span></legend>
+      <div class="cfops">${CONF_ST.map(([v, t]) => `<label class="cfop"><input type="radio" name="st_${x.i}" value="${v}"><span>${t}</span></label>`).join('')}</div>
+      <label class="f hide" data-cfq><span>Quantidade que veio</span><input name="qtd_${x.i}" inputmode="decimal" autocomplete="off"></label>
+      <label class="f hide" data-cft><span>O que veio no lugar</span><input name="tipo_${x.i}" maxlength="80" autocomplete="off"></label>
+      <label class="f"><span>Observação (opcional)</span><input name="obs_${x.i}" maxlength="200" autocomplete="off"></label></fieldset>`).join('');
+  return `<form data-form="confFunc" novalidate><div class="alert" role="alert"></div>
+    <label class="f"><span>Seu nome</span><input name="nome" maxlength="60" autocomplete="name" placeholder="Quem está conferindo"></label>
+    ${it}
+    <label class="f"><span>Observação geral (opcional)</span><textarea name="obs" maxlength="500" rows="3"></textarea></label>
+    <div class="acoes"><button class="btn pri full" type="submit">Enviar conferência</button></div></form>`;
+}
+function renderConferir() {
+  const root = $('#root'), E = confEst || { estado:'carregando' }, c = E.c;
+  const k = E.estado + '|' + (c ? c.id : '') + '|' + (E.fim ? 1 : 0);
+  if (root.dataset.confk === k) return; root.dataset.confk = k;
+  const msg = {
+    carregando:'Carregando a conferência…',
+    nao:'Link não encontrado. Confira se o link está completo ou peça um novo.',
+    vencida:'Este link venceu. Peça um link novo para quem enviou o pedido.',
+    cancelada:'Este link foi cancelado (foi enviado um link mais novo). Use o link mais recente.',
+    enviada:E.fim ? 'Conferência enviada. Obrigado!' : `Esta conferência já foi enviada${c && c.resposta ? ' por ' + c.resposta.nome : ''}. Obrigado!`,
+    erro:'Não foi possível abrir a conferência. Confira a internet e tente de novo.'
+  }[E.estado];
+  const topo = c ? `<h1 style="font-size:20px;margin:16px 0 4px">Conferência do pedido</h1><p class="muted" style="margin-bottom:16px">${esc(c.fornecedorNome || '')} · pedido de ${esc(dataBRfull(c.dataPedido))}</p>` : '';
+  root.innerHTML = `<main class="cfpag">${logo('sm')}${topo}${E.estado === 'aberta' ? confFuncHTML(c) : `<p class="cfmsg" role="status">${esc(msg)}</p>${E.estado === 'erro' ? '<button class="btn" data-act="confTentar">Tentar de novo</button>' : ''}`}</main>`;
+}
+async function enviarConfFunc(f, d) {
+  const c = confEst && confEst.c, btn = f.querySelector('button[type=submit]'), av = f.querySelector('.alert');
+  const erro = m => { av.className = 'alert err on'; av.textContent = m; f.dataset.confirma = ''; btn.textContent = 'Enviar conferência'; };
+  if (!c) return;
+  const nome = (d.nome || '').trim(); if (!nome) return erro('Digite o seu nome.');
+  const itens = [];
+  for (const x of c.itens || []) {
+    const st = d['st_' + x.i]; if (!st) return erro(`Marque todos os produtos. Falta: ${x.nome}.`);
+    const q = st === 'qtd' ? parseValor(d['qtd_' + x.i]) : st === 'ok' ? Number(x.qtd) || 0 : 0;
+    if (st === 'qtd' && !(q >= 0 && String(d['qtd_' + x.i] || '').trim())) return erro(`Diga quantos vieram de ${x.nome}.`);
+    const tipo = st === 'tipo' ? String(d['tipo_' + x.i] || '').trim().slice(0, 80) : '';
+    if (st === 'tipo' && !tipo) return erro(`Diga o que veio no lugar de ${x.nome}.`);
+    itens.push({ i:x.i, st, qtd:q, tipo, obs:String(d['obs_' + x.i] || '').trim().slice(0, 200) });
+  }
+  if (!f.dataset.confirma) {
+    const n = t => itens.filter(x => x.st === t).length;
+    av.className = 'alert on'; av.textContent = `Confira antes de enviar: ${n('ok')} OK, ${n('falta')} não veio, ${n('qtd')} com quantidade diferente, ${n('tipo')} com tipo diferente. Depois de enviar não dá para mudar.`;
+    f.dataset.confirma = '1'; btn.textContent = 'Confirmar envio'; return;
+  }
+  btn.disabled = true;
+  try {
+    await colConf().doc(c.id).update({ situacao:'enviada', resposta:{ nome:nome.slice(0, 60), itens, obs:String(d.obs || '').trim().slice(0, 500), enviadoEmMs:Date.now() } });
+    confEst = { estado:'enviada', c:{ ...c, situacao:'enviada' }, fim:true }; renderConferir();
+  } catch (e) { btn.disabled = false; erro('Não foi possível enviar. ' + (/permission/i.test(String(e && (e.code || e.message))) ? 'O link pode ter vencido ou já ter sido usado.' : 'Confira a internet e tente de novo.')); }
+}
 let rapEtapa = null, rapUlt = null, rapN = 0;
 function rapFeito(valor, onde, setor) {
   rapUlt = { valor, onde, n:++rapN };
@@ -3700,6 +3775,8 @@ let modoLogin = 'entrar';
 let ultimaFase = null;
 function render() {
   const s = Store.s, root = $('#root');
+  if (CONFERIR) { if (!confEst) carregarConfFunc(); renderConferir(); return; }
+  delete root.dataset.confk;
   if (s.fase === 'login') {
     const conv = new URLSearchParams(location.search).get('convite') || '';
     if (conv && ultimaFase !== 'login') modoLogin = 'criar';
@@ -4476,6 +4553,7 @@ const acoes = {
     finally { el.disabled = false; }
   },
   confCopiar(el) { const u = confLinkAtual; if (!u) return; (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => { el.textContent = 'Link copiado'; }).catch(() => { prompt('Copie o link:', u); }); },
+  confTentar() { confEst = null; render(); },
   pesTipo(el) {
     const f = el.closest('form'), tp = el.dataset.t; f.querySelector('[name=tipo]').value = tp;
     f.querySelectorAll('#tipoSeg button').forEach(b => b.classList.toggle('on', b.dataset.t === tp));
@@ -4620,6 +4698,7 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
   const d = Object.fromEntries(new FormData(f).entries());
   if (f.dataset.form === 'pedPdf') { pedPdfGerar(f, d); return; }
+  if (f.dataset.form === 'confFunc') { enviarConfFunc(f, d); return; }
   if (f.dataset.form === 'boleto') { await salvarBoleto(f, d); return; }
   if (f.dataset.form === 'conta') { await salvarConta(f, d); return; }
   if (f.dataset.form === 'contaPag') { await salvarContaPag(f, d); return; }
@@ -4666,6 +4745,11 @@ document.addEventListener('change', e => {
   }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#modal .md')) fecharModal(); });
+document.addEventListener('change', e => {
+  const t = e.target, fs = t && t.closest ? t.closest('[data-cfit]') : null; if (!fs || t.type !== 'radio') return;
+  fs.querySelector('[data-cfq]').classList.toggle('hide', t.value !== 'qtd'); fs.querySelector('[data-cft]').classList.toggle('hide', t.value !== 'tipo');
+  const f = fs.closest('form'); if (f) { f.dataset.confirma = ''; f.querySelector('button[type=submit]').textContent = 'Enviar conferência'; }
+});
 document.addEventListener('input', e => {
   const f = e.target.closest && e.target.closest('form[data-form=energia]'); if (!f) return;
   const g = n => parseValor(f.querySelector('[name=' + n + ']').value), sd = g('semDesconto'), pu = g('pagoUsina'), pe = g('pagoEnel');
