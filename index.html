@@ -726,7 +726,8 @@ const ICON = {
   close:'<path d="M6 6l12 12M18 6L6 18"/>',
   check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   grafico:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
-  busca:'<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'
+  busca:'<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+  enviar:'<path d="M21 3L10 14"/><path d="M21 3l-6.5 18-4.5-7-7-4.5z"/>'
 };
 const ico = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n] || ''}</svg>`;
 const logo = (cls = '') => `<img class="logo-img lg-esc ${cls}" src="logo-356.png" alt="356 Gestão" width="640" height="411"><img class="logo-img lg-cla ${cls}" src="logo-356-claro.png" alt="" aria-hidden="true" width="640" height="411">`;
@@ -881,7 +882,7 @@ async function criarConta({ nome, email, senha, convite }) {
 
 /* ============ diagnóstico das regras (roda com a conta de quem está logado) ============ */
 // Diagnóstico da conferência sem login: usa uma 2ª conexão do Firebase, sem usuário
-let semLoginApp = null;
+let semLoginApp = null, confLinkAtual = null;
 const dbSemLogin = () => { if (!semLoginApp) semLoginApp = firebase.initializeApp(FB, 'semLogin'); return semLoginApp.firestore(); };
 function testesConferencia(uid) {
   const T = (nome, esperado, fn) => ({ nome, esperado, fn });
@@ -2477,6 +2478,25 @@ function statusPed(p) {
   if (p.entregue) return it.some(x => (Number(x.qtdRecebida) || 0) < (Number(x.qtd) || 0)) ? 'falta' : 'entregue';
   return it.some(x => x.recebido) ? 'parcial' : 'aberto';
 }
+// ---- conferência do pedido pela loja (v42): ficha em conferencias/{código}, sem preços ----
+const colConf = () => db.collection('conferencias');
+const CONF_DIAS = 7;
+const urlConf = id => location.origin + location.pathname + '?conferir=' + id;
+const confSelo = p => p.confSituacao === 'aberta' ? 'Enviado para a loja' : p.confSituacao === 'enviada' ? 'Conferência recebida' : '';
+function textoWhatsConf(p, url) {
+  const it = (p.itens || []).map(x => `• ${fmtQtd(x.qtd)} × ${x.nome}`).join('\n');
+  return `Conferência do pedido · ${p.fornecedorNome || ''} · ${dataBRfull(p.data)}\n\n${it}\n\nQuando a mercadoria chegar, confira aqui (marque o que veio certo e o que faltou):\n${url}`;
+}
+async function criarConferencia(p) {
+  const id = novoCodigo(), b = db.batch(), uid = Store.s.user.uid;
+  if (p.confId && p.confSituacao === 'aberta') b.update(colConf().doc(p.confId), { situacao:'cancelada', aplicadaPorUid:uid, aplicadaEm:TS() });
+  b.set(colConf().doc(id), { empresaId:EMPRESA, pedidoId:p.id, fornecedorNome:p.fornecedorNome || '', dataPedido:p.data,
+    itens:(p.itens || []).map((x, i) => ({ i, nome:String(x.nome || ''), qtd:Number(x.qtd) || 0 })),
+    criadoPorUid:uid, criadoEm:TS(), expiraEmMs:Date.now() + CONF_DIAS * 864e5, situacao:'aberta' });
+  b.update(colPed().doc(p.id), { confId:id, confSituacao:'aberta' });
+  await b.commit();
+  return { id, url:urlConf(id) };
+}
 const badgePed = st => st === 'entregue' ? '<span class="badge ok">Entregue</span>' : st === 'falta' ? '<span class="badge warn">Entregue com falta</span>' : st === 'parcial' ? '<span class="badge warn">Parcial</span>' : '<span class="badge">A entregar</span>';
 const faltasPed = p => (p.itens || []).filter(x => x.recebido && (Number(x.qtdRecebida) || 0) < (Number(x.qtd) || 0)).map(x => 'faltou ' + fmtQtd(r2(x.qtd - (Number(x.qtdRecebida) || 0))) + ' ' + x.nome);
 const ordPed = lista => porLancamento(lista);
@@ -2509,11 +2529,12 @@ function pedidosHTML(head, tabs) {
   }
   const rowsP = ordPed(R.ps).map(p => {
     const st = statusPed(p), it = p.itens || [], fal = faltasPed(p), real = valorReal(p), dif = r2((Number(p.valor) || 0) - real);
-    const sub = [it.length + (it.length === 1 ? ' produto' : ' produtos') + ': ' + it.map(x => fmtQtd(x.qtd) + ' ' + x.nome).join(', ')].concat(fal, p.obs ? [p.obs] : []);
+    const sub = (confSelo(p) ? [confSelo(p)] : []).concat([it.length + (it.length === 1 ? ' produto' : ' produtos') + ': ' + it.map(x => fmtQtd(x.qtd) + ' ' + x.nome).join(', ')], fal, p.obs ? [p.obs] : []);
     return `<div class="brow" role="row">
       <div class="bnome"><b>Pedido de ${dataBRfull(p.data)}</b><span title="${esc(sub.join(' · '))}">${esc(sub.join(' · '))}</span></div>
       <div class="bven">${dataBR(p.data)}${p.entregueEm ? `<span style="display:block">entrega ${dataBR(p.entregueEm)}</span>` : ''}</div><div class="bval">${brl(dif ? real : p.valor)}${dif ? `<span class="bdif">pedido ${brl(p.valor)} · <b style="color:var(--warn);font-weight:510">${esc(difTxt(dif))}</b></span>` : ''}</div><div class="bst">${badgePed(st)}</div>
       <div class="bact"><button class="btn ${st === 'aberto' || st === 'parcial' ? 'pg' : ''}" data-act="pedEntrega" data-id="${esc(p.id)}" style="height:44px">Conferir</button>
+        <button class="ib" data-act="pedEnviarLoja" data-id="${esc(p.id)}" aria-label="Enviar para a loja conferir">${ico('enviar')}</button>
         <button class="ib" data-act="pedEditar" data-id="${esc(p.id)}" aria-label="Editar pedido">${ico('edit')}</button></div></div>`;
   }).join('');
   const rowsG = ordPed(R.pg).map(g => `<div class="brow" role="row">
@@ -2521,7 +2542,7 @@ function pedidosHTML(head, tabs) {
       <div class="bven">${dataBR(g.data)}</div><div class="bval">${brl(g.valor)}</div><div class="bst">${esc(formaNome(g.forma) || '—')}</div>
       <div class="bact"><button class="ib" data-act="pedPagEditar" data-id="${esc(g.id)}" aria-label="Editar pagamento">${ico('edit')}</button></div></div>`).join('');
   return head + erro + `<div class="stack">${tabs}${selF}${cards}
-    <section class="panel" style="margin:0"><div class="ph2"><h3>Pedidos</h3></div><div role="table" style="--act:150px">
+    <section class="panel" style="margin:0"><div class="ph2"><h3>Pedidos</h3></div><div role="table" style="--act:200px">
       <div class="brow hd" role="row"><span>Pedido</span><span>Data</span><span>Total</span><span>Entrega</span><span></span></div>
       ${rowsP || vazio('Nenhum pedido com este fornecedor. Use "+ Novo pedido".')}</div></section>
     <section class="panel" style="margin:0"><div class="ph2"><h3>Pagamentos</h3></div><div role="table" style="--act:60px">
@@ -4440,6 +4461,21 @@ const acoes = {
   divAdd(el) { const f = el.closest('form'), box = f.querySelector('[data-partes]'); if (box.children.length >= MAX_PARTES) return; box.insertAdjacentHTML('beforeend', parteHTML({}, f.dataset.form === 'pessoal')); divSoma(f); },
   divDel(el) { const f = el.closest('form'); if (f.querySelectorAll('[data-parte]').length <= 2) { divDesligar(f); return; } el.closest('[data-parte]').remove(); divSoma(f); },
   divDesfazer(el) { divDesligar(el.closest('form')); },
+  async pedEnviarLoja(el) {
+    const S = Store.s.ped, p = (S.pedidos || []).find(x => x.id === el.dataset.id); if (!p) return;
+    el.disabled = true;
+    try {
+      const r = await criarConferencia(p), txt = textoWhatsConf(p, r.url);
+      Store.set({ ped:{ ...Store.s.ped, pedidos:(Store.s.ped.pedidos || []).map(x => x.id === p.id ? { ...x, confId:r.id, confSituacao:'aberta' } : x) } });
+      confLinkAtual = r.url;
+      abrirModal('Enviar para a loja', `<p style="font-size:14px;margin-bottom:12px">O link de conferência do pedido de <b style="color:var(--t1)">${esc(p.fornecedorNome || '')}</b> está pronto. Vale ${CONF_DIAS} dias e pode ser usado uma vez. O funcionário não vê preços.</p>
+        <p class="muted" style="font-size:12px;word-break:break-all;margin-bottom:16px">${esc(r.url)}</p>
+        <div class="acoes"><a class="btn pri full" data-whats href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">Abrir WhatsApp</a>
+        <button type="button" class="btn full" data-act="confCopiar">Copiar link</button><button type="button" class="btn full" data-act="fecharModal">Fechar</button></div>`);
+    } catch (e) { aviso('Não foi possível criar o link. ' + msgErro(e)); }
+    finally { el.disabled = false; }
+  },
+  confCopiar(el) { const u = confLinkAtual; if (!u) return; (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => { el.textContent = 'Link copiado'; }).catch(() => { prompt('Copie o link:', u); }); },
   pesTipo(el) {
     const f = el.closest('form'), tp = el.dataset.t; f.querySelector('[name=tipo]').value = tp;
     f.querySelectorAll('#tipoSeg button').forEach(b => b.classList.toggle('on', b.dataset.t === tp));
