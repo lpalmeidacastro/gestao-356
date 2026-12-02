@@ -23,9 +23,21 @@ const espera=async c=>{for(let k=0;k<25&&!c();k++)await wait(300);};
   // PDF na nota da empresa recusado
   click('[data-act=lancNovo]'); await wait(500);
   f=document.querySelector('form[data-form=lancamento]'); f.querySelector('[name=valor]').value='30';
-  setF(f.querySelector('[name=fotoNota]'),[pdf(100)]); sub(f); await wait(900);
-  T('empresa recusa PDF', ks(P+'lancamentos/').length===L0+1 && /foto/i.test(f.querySelector('.alert').textContent));
+  T('campo da nota aceita PDF', /application\/pdf/.test(f.querySelector('[name=fotoNota]').accept) && /application\/pdf/.test(document.querySelector('#arq').accept));
+  setF(f.querySelector('[name=fotoNota]'),[pdf(100,'nota.pdf')]); sub(f); await espera(()=>ks(P+'comprovantes/l_').length===C0+2);
+  const lp=ks(P+'lancamentos/').find(k=>window.__M[k].valor===30), cp=lp&&window.__M[P+'comprovantes/l_'+lp.split('/').pop()];
+  T('empresa aceita PDF na nota', lp&&window.__M[lp].temComprovante===true && cp && /^data:application\/pdf/.test(cp.dataUrl) && cp.tipo==='pdf' && cp.nome==='nota.pdf');
+  // PDF pelo botão da câmera (lançamento sem nota)
+  window.__M[P+'lancamentos/LX']={setor:'bebidas',valor:7,data:'2026-12-01',tipo:'gasto',temComprovante:false};
+  comprovanteAlvo='l_LX'; await enviarComprovante(pdf(50,'boleto.pdf'));
+  T('PDF anexado depois', window.__M[P+'comprovantes/l_LX'] && window.__M[P+'comprovantes/l_LX'].tipo==='pdf');
+  const bx=document.createElement('div'); mostrarComprovante(bx, window.__M[P+'comprovantes/l_LX'], 'x');
+  T('visualizar PDF mostra botão de abrir', /PDF/.test(bx.textContent) && bx.querySelector('[data-act=cpAbrirPdf]'));
+  const bi=document.createElement('div'); mostrarComprovante(bi, window.__M[P+'comprovantes/l_'+lk.split('/').pop()], 'x');
+  T('visualizar foto continua imagem', !!bi.querySelector('img.cp'));
   // pessoal pelo painel
+  click('[data-act=lancNovo]'); await wait(500);
+  f=document.querySelector('form[data-form=lancamento]'); f.querySelector('[name=valor]').value='30';
   chg(f.querySelector('[name=setor]'),'__pes'); await wait(100);
   T('campo pessoal aparece', !f.querySelector('[data-anxpes]').classList.contains('hide') && f.querySelector('[data-anxemp]').classList.contains('hide'));
   setF(f.querySelector('[name=anexosPes]'),[pdf(500),await img()]); sub(f);

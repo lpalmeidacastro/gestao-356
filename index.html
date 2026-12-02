@@ -567,7 +567,7 @@ table th:not(:first-child),table td:not(:first-child){text-align:center!importan
 </head>
 <body>
 <div id="modal"></div>
-<input type="file" id="arq" accept="image/*" hidden>
+<input type="file" id="arq" accept="image/*,application/pdf" hidden>
 <input type="file" id="arqPes" accept="image/*,application/pdf" hidden>
 <div id="root"><div class="center"><div class="sk"><div class="skel" style="width:60%"></div><div class="skel"></div><div class="skel" style="width:80%"></div></div></div></div>
 
@@ -593,7 +593,7 @@ firebase.initializeApp(FB);
 const auth = firebase.auth();
 const db = firebase.firestore();
 const TS = () => firebase.firestore.FieldValue.serverTimestamp();
-const APP_VERSAO = 'g356-v44'; // igual ao VERSAO do sw.js (o teste confere)
+const APP_VERSAO = 'g356-v45'; // igual ao VERSAO do sw.js (o teste confere)
 
 /* ============ rede lenta e sem internet ============ */
 // 1) O banco fica guardado no aparelho: abre e mostra dados mesmo sem internet.
@@ -1915,15 +1915,33 @@ function comprimir(file) {
     im.src = url;
   });
 }
-let comprovanteAlvo = null;
+let comprovanteAlvo = null, cpAtual = null;
+// mostra o comprovante/nota: foto na tela; PDF com botão para abrir
+function mostrarComprovante(box, d, alt) {
+  cpAtual = d; box.innerHTML = '';
+  if (d.tipo === 'pdf' || /^data:application\/pdf/.test(d.dataUrl || '')) {
+    box.innerHTML = `<div class="frow" style="display:flex;align-items:center;gap:12px;padding:8px 0"><span class="badge" style="flex:0 0 auto">PDF</span>
+      <span style="flex:1 1 auto;min-width:0;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(d.nome || 'arquivo.pdf')}<br><small class="muted">${kb((d.dataUrl || '').length * 3 / 4)}</small></span>
+      <button class="btn" data-act="cpAbrirPdf" style="flex:0 0 auto">Abrir PDF</button></div>`;
+    return;
+  }
+  const im = document.createElement('img'); im.className = 'cp'; im.alt = alt; im.src = d.dataUrl; box.appendChild(im);
+}
+function abrirDataUrl(dataUrl, nome, baixar) {
+  const [cab, b64] = dataUrl.split(','), mime = (cab.match(/data:([^;]+)/) || [])[1] || 'application/octet-stream', bin = atob(b64), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([u8], { type:mime })), a = document.createElement('a');
+  a.href = url; a.target = '_blank'; a.rel = 'noopener'; if (baixar) a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
 async function enviarComprovante(file) {
   const id = comprovanteAlvo; if (!id || !file) return;
   if (id.startsWith('l_')) return enviarComprovanteLanc(file, id);
   const B = Store.s.boletos;
   try {
-    const dataUrl = await comprimir(file);
+    const a = (await prepArquivos([file], 1, false))[0];
     const b = db.batch();
-    b.set(db.doc(`empresas/${EMPRESA}/comprovantes/${id}`), { dataUrl, em:TS(), por:Store.s.user.uid });
+    b.set(db.doc(`empresas/${EMPRESA}/comprovantes/${id}`), { dataUrl:a.dataUrl, tipo:a.tipo, nome:a.nome, em:TS(), por:Store.s.user.uid });
     b.update(colBoletos().doc(id), { temComprovante:true });
     await b.commit();
     Store.set({ boletos:{ ...B, lista:B.lista.map(x => x.id === id ? { ...x, temComprovante:true } : x), erro:null } });
@@ -2228,7 +2246,7 @@ function setorHTML(s, set) {
   const rows = ls.map(x => `<div class="brow fp" role="row">
       <div class="bnome"><b title="${esc(x.fornecedorNome || x.descricao || x.categoria)}">${esc(x.fornecedorNome || x.descricao || x.categoria || 'Sem descrição')}</b><span>${[notaDiv(x), todos && !ehDividido(x) ? nomeSetor(x.setor) : '', x.fornecedorNome && x.descricao ? x.descricao : '', ehDividido(x) && todos ? '' : x.categoria || '', Number(x.juros) > 0 ? 'juros ' + brl(x.juros) : ''].filter(Boolean).map(esc).join(' · ')}${x.forma ? `<i class="mo"> · ${esc(formaNome(x.forma))}</i>` : ''}</span></div>
       <div class="bven">${dataBR(x.data)}</div><div class="bval">${brl(x.valor)}</div><div class="bfp">${esc(formaNome(x.forma) || '—')}</div><div class="bst">${badgeTipo(x.tipo)}</div>
-      <div class="bact"><button class="ib ${x.temComprovante ? 'tem' : ''}" data-act="lcComprovante" data-id="${esc(x.id)}" aria-label="${x.temComprovante ? 'Ver foto da nota' : 'Anexar foto da nota'}">${ico('camera')}</button>
+      <div class="bact"><button class="ib ${x.temComprovante ? 'tem' : ''}" data-act="lcComprovante" data-id="${esc(x.id)}" aria-label="${x.temComprovante ? 'Ver nota' : 'Anexar foto ou PDF da nota'}">${ico('camera')}</button>
         <button class="ib" data-act="lancEditar" data-id="${esc(x.id)}" aria-label="Editar lançamento">${ico('edit')}</button></div></div>`).join('');
   const porForn = set.forn ? Object.entries(ls.filter(x => x.tipo === 'custo').reduce((o, x) => { const n = x.fornecedorNome || 'Sem fornecedor'; o[n] = (o[n] || 0) + (Number(x.valor) || 0); return o; }, {})).sort((a, b) => b[1] - a[1]) : [];
   const fornPainel = set.forn ? `<section class="panel" style="margin:0"><div class="ph2"><h3>Gasto por fornecedor em ${esc(mesNome(L.mes, true).toLowerCase())}</h3></div>${porForn.length ? `<div class="scroll-x"><table><thead><tr><th>Fornecedor</th><th style="text-align:right">Total</th></tr></thead><tbody>${porForn.map(([n, t]) => `<tr><td style="color:var(--t1)">${esc(n)}</td><td style="text-align:right;font-variant-numeric:tabular-nums">${brl(t)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="pb muted" style="font-size:14px">Nenhum custo com fornecedor neste mês.</div>'}</section>` : '';
@@ -2262,7 +2280,7 @@ function formLanc(l, setorPadrao, tipoPadrao) {
     ${!l && ehDonoPes() ? `<label class="f hide" data-catpes><span>Categoria pessoal</span><select name="categoriaPes">${opcoesCat('gasto', '')}</select></label>
     <label class="f hide" data-novacatpes><span>Nome da nova categoria</span><input name="novaCategoriaPes" maxlength="40" placeholder="Ex.: Pet" autocomplete="off"></label>` : ''}
     ${jurosCampo(l && l.juros, tipo === 'custo' ? '' : 'hide')}
-    ${!l ? `<label class="f" data-anxemp><span>Foto da nota (opcional)</span><input type="file" name="fotoNota" accept="image/*"></label>` : ''}
+    ${!l ? `<label class="f" data-anxemp><span>Foto ou PDF da nota (opcional)</span><input type="file" name="fotoNota" accept="image/*,application/pdf"></label>` : ''}
     ${!l && ehDonoPes() ? `<label class="f hide" data-anxpes><span>Fotos ou PDF (opcional, até ${MAX_ANX})</span><input type="file" name="anexosPes" accept="image/*,application/pdf" multiple></label>` : ''}
     <label class="f"><span>Descrição (opcional)</span><input name="descricao" value="${l ? esc(l.descricao || '') : ''}" maxlength="120" placeholder="Ex.: Fechamento do caixa, NF 4821" autocomplete="off"></label>
     <div class="acoes"><button class="btn pri full" type="submit">${l ? 'Salvar alterações' : 'Salvar lançamento'}</button>
@@ -2298,7 +2316,7 @@ async function salvarLanc(f, d) {
   }
   btn.disabled = true;
   try {
-    const fi = !f.dataset.id && f.querySelector('input[name=fotoNota]'), foto = fi ? (await prepArquivos(fi.files, 1, true))[0] : null;
+    const fi = !f.dataset.id && f.querySelector('input[name=fotoNota]'), foto = fi ? (await prepArquivos(fi.files, 1, false))[0] : null;
     let forn = null;
     if (d.categoria === '__nova') await criarCatEmp(catNome);
     if (querForn) forn = d.fornecedorId === '__novo' ? await criarFornecedor(novoNome) : (Store.s.forn.lista || []).find(x => x.id === d.fornecedorId);
@@ -2309,7 +2327,7 @@ async function salvarLanc(f, d) {
     else {
       novo = { ...mud, temComprovante:!!foto, criadoPorUid:Store.s.user.uid, criadoEm:TS() };
       const b = db.batch(); b.set(ref, novo);
-      if (foto) b.set(db.doc(`empresas/${EMPRESA}/comprovantes/l_${ref.id}`), { dataUrl:foto.dataUrl, em:TS(), por:Store.s.user.uid });
+      if (foto) b.set(db.doc(`empresas/${EMPRESA}/comprovantes/l_${ref.id}`), { dataUrl:foto.dataUrl, tipo:foto.tipo, nome:foto.nome, em:TS(), por:Store.s.user.uid });
       await b.commit();
     }
     const mes = data.slice(0, 7), lista = trocaNoLugar(L.lista || [], id, mes === L.mes ? { ...(novo || {}), ...mud, id:ref.id, criadoEm:Date.now() } : null, mud);
@@ -2322,11 +2340,11 @@ async function salvarLanc(f, d) {
 async function enviarComprovanteLanc(file, cid) {
   const id = cid.slice(2), L = Store.s.lanc;
   try {
-    const dataUrl = await comprimir(file), b = db.batch();
-    b.set(db.doc(`empresas/${EMPRESA}/comprovantes/${cid}`), { dataUrl, em:TS(), por:Store.s.user.uid });
+    const a = (await prepArquivos([file], 1, false))[0], b = db.batch();
+    b.set(db.doc(`empresas/${EMPRESA}/comprovantes/${cid}`), { dataUrl:a.dataUrl, tipo:a.tipo, nome:a.nome, em:TS(), por:Store.s.user.uid });
     b.update(colLanc().doc(id), { temComprovante:true }); await b.commit();
     Store.set({ lanc:{ ...L, lista:L.lista.map(x => x.id === id ? { ...x, temComprovante:true } : x), erro:null } });
-  } catch (e) { Store.set({ lanc:{ ...L, erro:'Não foi possível salvar a foto. ' + msgErro(e) } }); }
+  } catch (e) { Store.set({ lanc:{ ...L, erro:'Não foi possível salvar o arquivo. ' + msgErro(e) } }); }
 }
 function formProd(x, setorPadrao) {
   const setor = x ? x.setor : (setorPadrao || SETORES[0].id);
@@ -3365,7 +3383,7 @@ async function salvarPes(f, d) {
 }
 async function prepArquivos(files, max, soImg) {
   files = Array.from(files || []);
-  if (files.length > max) throw new Error(max === 1 ? 'Escolha só uma foto da nota.' : `Escolha no máximo ${max} arquivos.`);
+  if (files.length > max) throw new Error(max === 1 ? 'Escolha só um arquivo da nota (foto ou PDF).' : `Escolha no máximo ${max} arquivos.`);
   const out = [];
   for (const file of files) {
     const ehPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
@@ -4355,15 +4373,15 @@ const acoes = {
     if (!b.temComprovante) { $('#arq').value = ''; $('#arq').click(); return; }
     const admin = Store.s.perfil.papel === 'admin';
     abrirModal('Comprovante', `<div id="cpBox"><div class="skel" style="width:50%"></div></div>
-      <div class="acoes"><button class="btn full" data-act="cpTrocar">Trocar foto</button>${admin ? `<button class="btn bad full" data-act="cpRemover" data-id="${esc(id)}">Remover comprovante</button>` : ''}</div>`);
+      <div class="acoes"><button class="btn full" data-act="cpTrocar">Trocar arquivo</button>${admin ? `<button class="btn bad full" data-act="cpRemover" data-id="${esc(id)}">Remover comprovante</button>` : ''}</div>`);
     try {
       const sn = await db.doc(`empresas/${EMPRESA}/comprovantes/${id}`).get();
       const box = $('#cpBox'); if (!box) return;
       if (!sn.exists) { box.innerHTML = '<p class="muted" style="font-size:14px">Comprovante não encontrado.</p>'; return; }
-      const im = document.createElement('img'); im.className = 'cp'; im.alt = 'Comprovante do boleto ' + b.descricao; im.src = sn.data().dataUrl;
-      box.innerHTML = ''; box.appendChild(im);
+      mostrarComprovante(box, sn.data(), 'Comprovante do boleto ' + b.descricao);
     } catch (e) { const box = $('#cpBox'); if (box) box.innerHTML = `<div class="alert err on">${esc(msgErro(e))}</div>`; }
   },
+  cpAbrirPdf() { try { if (cpAtual) abrirDataUrl(cpAtual.dataUrl, cpAtual.nome || 'nota.pdf', true); } catch (e) { const box = $('#cpBox'); if (box) box.insertAdjacentHTML('beforeend', `<div class="alert err on">Não consegui abrir o PDF. ${esc(msgErro(e))}</div>`); } },
   cpTrocar() { fecharModal(); $('#arq').value = ''; $('#arq').click(); },
   async cpRemover(el) {
     const id = el.dataset.id, B = Store.s.boletos;
@@ -4486,12 +4504,12 @@ const acoes = {
     comprovanteAlvo = 'l_' + id;
     if (!l.temComprovante) { $('#arq').value = ''; $('#arq').click(); return; }
     const admin = Store.s.perfil.papel === 'admin';
-    abrirModal('Foto da nota', `<div id="cpBox"><div class="skel" style="width:50%"></div></div>
-      <div class="acoes"><button class="btn full" data-act="cpTrocar">Trocar foto</button>${admin ? `<button class="btn bad full" data-act="lcpRemover" data-id="${esc(id)}">Remover foto</button>` : ''}</div>`);
+    abrirModal('Nota do lançamento', `<div id="cpBox"><div class="skel" style="width:50%"></div></div>
+      <div class="acoes"><button class="btn full" data-act="cpTrocar">Trocar arquivo</button>${admin ? `<button class="btn bad full" data-act="lcpRemover" data-id="${esc(id)}">Remover nota</button>` : ''}</div>`);
     try {
       const sn = await db.doc(`empresas/${EMPRESA}/comprovantes/l_${id}`).get(), box = $('#cpBox'); if (!box) return;
-      if (!sn.exists) { box.innerHTML = '<p class="muted" style="font-size:14px">Foto não encontrada.</p>'; return; }
-      const im = document.createElement('img'); im.className = 'cp'; im.alt = 'Foto da nota do lançamento'; im.src = sn.data().dataUrl; box.innerHTML = ''; box.appendChild(im);
+      if (!sn.exists) { box.innerHTML = '<p class="muted" style="font-size:14px">Nota não encontrada.</p>'; return; }
+      mostrarComprovante(box, sn.data(), 'Foto da nota do lançamento');
     } catch (e) { const box = $('#cpBox'); if (box) box.innerHTML = `<div class="alert err on">${esc(msgErro(e))}</div>`; }
   },
   async lcpRemover(el) {
@@ -4679,11 +4697,7 @@ const acoes = {
   async pesAnxAbrir(el) {
     const x = pesAnxLista.find(a => a.id === el.dataset.id); if (!x) return;
     try {
-      const [cab, b64] = x.dataUrl.split(','), mime = (cab.match(/data:([^;]+)/) || [])[1] || 'application/octet-stream', bin = atob(b64), u8 = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-      const url = URL.createObjectURL(new Blob([u8], { type:mime })), a = document.createElement('a');
-      a.href = url; a.target = '_blank'; a.rel = 'noopener'; if (x.tipo === 'pdf') a.download = x.nome; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      abrirDataUrl(x.dataUrl, x.nome, x.tipo === 'pdf');
     } catch (e) { pesAnxErro('Não consegui abrir o arquivo. ' + msgErro(e)); }
   },
   async pesAnxDel(el) {
