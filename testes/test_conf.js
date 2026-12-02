@@ -6,7 +6,7 @@ window.__M[P+'pedidos/A1']={fornecedorId:'F1',fornecedorNome:'Distribuidora Sol'
 const espera=async(c,n=30)=>{for(let k=0;k<n&&!c();k++)await wait(200);};
 const fichas=()=>Object.entries(window.__M).filter(([k])=>k.startsWith('conferencias/')).map(([k,v])=>({id:k.split('/')[1],...v}));
 (async()=>{try{
-  await wait(600);
+  await espera(()=>Store.s.user && Store.s.perfil, 50);
   // ---------- Task 5: Diagnóstico ----------
   const nomes=suiteDeTestes(Store.s.perfil, Store.s.user).map(t=>t.nome);
   const esperados=['Conferência: membro cria ficha','Conferência sem login: listar fichas','Conferência sem login: ler a ficha pelo código','Conferência sem login: ler um pedido','Conferência sem login: mudar o pedido da ficha','Conferência sem login: enviar a ficha aberta','Conferência sem login: reenviar ficha já enviada','Conferência sem login: enviar ficha vencida','Conferência: membro descarta a ficha'];
@@ -63,4 +63,35 @@ const fichas=()=>Object.entries(window.__M).filter(([k])=>k.startsWith('conferen
   await abre('naoexiste');
   T('funcionário: link não encontrado', /não encontrad/i.test(raiz().textContent));
   CONFERIR=null; delete raiz().dataset.confk; render(); await wait(600);
+  // ---------- Task 8: chegada e aprovação ----------
+  location.hash='#/empresa'; await wait(800);
+  Store.set({ped:{...Store.s.ped, pedidos:null, confs:null}});
+  await clicaAte('[data-act=setorTab][data-t=pedidos]','#pedForn'); await wait(800);
+  T('chegada: aviso de conferência recebida com o nome', /Conferência recebida/.test(raiz().textContent) && /João/.test(raiz().textContent));
+  T('chegada: nome com HTML aparece como texto', !window.__xss && !raiz().querySelector('img[src=x]'));
+  chg(document.querySelector('#pedForn'),'F1'); await wait(500);
+  let fa=await clicaAte('[data-act=pedEntrega][data-id=A1]','form[data-form=confAplicar]');
+  T('ver: abre a conferência do funcionário', !!fa && /João/.test(fa.textContent) && /Quantidade diferente/.test(fa.textContent) && /caixa amassada/.test(fa.textContent) && /chegou às 10h/.test(fa.textContent));
+  T('ver: já preenche o que chegou', fa.querySelector('[name=ok_0]').checked && fa.querySelector('[name=rec_0]').value==='10' && fa.querySelector('[name=ok_1]').checked && fa.querySelector('[name=rec_1]').value==='8');
+  T('aplicar: saldo ainda não mudou antes de aprovar', valorReal(Store.s.ped.pedidos.find(x=>x.id==='A1'))===620);
+  sub(fa); await espera(()=>window.__M[P+'pedidos/A1'].entregue===true);
+  const A=window.__M[P+'pedidos/A1'];
+  T('aplicar: grava a entrega no pedido', A.itens[0].recebido && A.itens[0].qtdRecebida===10 && A.itens[1].qtdRecebida===8 && A.confSituacao==='aplicada');
+  T('aplicar: valor do que chegou = 596', valorReal(Store.s.ped.pedidos.find(x=>x.id==='A1'))===596);
+  T('aplicar: ficha marcada como aplicada', fichas().find(x=>x.id===nova.id).situacao==='aplicada');
+  T('aplicar: aviso some', !/Conferência recebida de/.test(raiz().textContent));
+  // tipo diferente com qtd e preço do dono + descartar
+  window.__M[P+'pedidos/A2']={fornecedorId:'F1',fornecedorNome:'Distribuidora Sol',data:'2026-11-20',valor:90,itens:[{prodId:'z',nome:'Missô 500 g',qtd:3,preco:30,total:90,recebido:false,qtdRecebida:0}],entregue:false,obs:'',confId:'T'.repeat(40),confSituacao:'aberta',criadoEm:{toMillis:()=>2}};
+  window.__M['conferencias/'+'T'.repeat(40)]={empresaId:'356',pedidoId:'A2',fornecedorNome:'Distribuidora Sol',dataPedido:'2026-11-20',itens:[{i:0,nome:'Missô 500 g',qtd:3}],expiraEmMs:Date.now()+1e6,situacao:'enviada',resposta:{nome:'Ana',itens:[{i:0,st:'tipo',qtd:0,tipo:'Missô branco 500 g',obs:''}],obs:'',enviadoEmMs:Date.now()}};
+  window.__M[P+'pedidos/A3']={fornecedorId:'F1',fornecedorNome:'Distribuidora Sol',data:'2026-11-20',valor:45,itens:[{prodId:'w',nome:'Lámen',qtd:5,preco:9,total:45,recebido:false,qtdRecebida:0}],entregue:false,obs:'',confId:'D'.repeat(40),confSituacao:'aberta',criadoEm:{toMillis:()=>3}};
+  window.__M['conferencias/'+'D'.repeat(40)]={empresaId:'356',pedidoId:'A3',fornecedorNome:'Distribuidora Sol',dataPedido:'2026-11-20',itens:[{i:0,nome:'Lámen',qtd:5}],expiraEmMs:Date.now()+1e6,situacao:'enviada',resposta:{nome:'Ana',itens:[{i:0,st:'falta',qtd:0,tipo:'',obs:''}],obs:'',enviadoEmMs:Date.now()}};
+  Store.set({ped:{...Store.s.ped, pedidos:null, confs:null}}); await wait(1200);
+  fa=await clicaAte('[data-act=pedEntrega][data-id=A2]','form[data-form=confAplicar]');
+  T('tipo diferente: mostra o que veio e pede qtd e preço', !!fa && /Missô branco 500 g/.test(fa.textContent) && !!fa.querySelector('[name=sq_0]') && !!fa.querySelector('[name=sp_0]'));
+  fa.querySelector('[name=sq_0]').value='3'; fa.querySelector('[name=sp_0]').value='28';
+  sub(fa); await espera(()=>window.__M[P+'pedidos/A2'].confSituacao==='aplicada');
+  T('tipo diferente: conta qtd × preço informados (84)', valorReal(Store.s.ped.pedidos.find(x=>x.id==='A2'))===84 && window.__M[P+'pedidos/A2'].itens[0].subst.nome==='Missô branco 500 g');
+  fa=await clicaAte('[data-act=pedEntrega][data-id=A3]','form[data-form=confAplicar]');
+  click('[data-act=confDescartar]'); await espera(()=>window.__M['conferencias/'+'D'.repeat(40)].situacao==='descartada');
+  T('descartar: ficha descartada e pedido sem mudança', window.__M['conferencias/'+'D'.repeat(40)].situacao==='descartada' && window.__M[P+'pedidos/A3'].entregue===false && !window.__M[P+'pedidos/A3'].itens[0].recebido);
 }catch(e){T('ERRO '+e.message,false);} fim();})();

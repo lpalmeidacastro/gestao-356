@@ -546,6 +546,10 @@ table th:not(:first-child),table td:not(:first-child){text-align:center!importan
 .cfop{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;font-size:14px;cursor:pointer}
 .cfop input{width:18px;height:18px}
 .cfmsg{font-size:16px;margin:24px 0}
+.cfrow{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--line);font-size:14px}
+.cfmarca{display:flex;flex-direction:column;gap:4px;margin-bottom:6px;font-size:14px}.cfmarca .badge{align-self:flex-start}
+.cfobs{font-size:13px;color:var(--t2)}
+.cfsubst{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 </style>
 </head>
 <body>
@@ -796,7 +800,7 @@ const Store = {
        free:{ lista:null, pres:{}, meses:[], dia:null, erro:null },
        lanc:{ mes:mesAtual(), lista:null, chave:null, erro:null, tab:'lanc' },
        estoque:{ lista:null, erro:null },
-       tar:{ lista:null, erro:null, filtro:'abertas' }, metas:{ mapa:null, erro:null }, vendas:{ porMes:null, erro:null }, energia:{ lista:null, mes:mesAtual(), loja:'todas', erro:null }, emp:{ sub:'todos' }, subset:{ ok:false, erro:null }, forn:{ lista:null, erro:null }, ped:{ forn:'', pedidos:null, prods:null, pags:null, erro:null }, lemb:{ lista:null, membros:null, filtro:'agenda', erro:null }, catemp:{ lista:null, erro:null }, rel:{ mes:mesAtual(), esc:'geral', ang:'categoria', modo:'dia', dados:null, chave:null, erro:null }, pes:{ mes:mesAtual(), lista:null, chave:null, cats:null, filtro:'todos', erro:null, modo:'dia', hist:null, histChave:null } },
+       tar:{ lista:null, erro:null, filtro:'abertas' }, metas:{ mapa:null, erro:null }, vendas:{ porMes:null, erro:null }, energia:{ lista:null, mes:mesAtual(), loja:'todas', erro:null }, emp:{ sub:'todos' }, subset:{ ok:false, erro:null }, forn:{ lista:null, erro:null }, ped:{ forn:'', pedidos:null, prods:null, pags:null, confs:null, erro:null }, lemb:{ lista:null, membros:null, filtro:'agenda', erro:null }, catemp:{ lista:null, erro:null }, rel:{ mes:mesAtual(), esc:'geral', ang:'categoria', modo:'dia', dados:null, chave:null, erro:null }, pes:{ mes:mesAtual(), lista:null, chave:null, cats:null, filtro:'todos', erro:null, modo:'dia', hist:null, histChave:null } },
   subs: [],
   set(p) { Object.assign(this.s, p); this.subs.forEach(f => f(this.s)); },
   on(f) { this.subs.push(f); }
@@ -2469,6 +2473,25 @@ const r2 = n => Math.round(n * 100) / 100;
 const dec2 = v => (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits:2, maximumFractionDigits:2 });
 const prodsDe = fid => (Store.s.ped.prods || []).filter(x => x.fornecedorId === fid).sort((a, b) => (a.nome || '').localeCompare(b.nome || ''));
 let pedBusca = false;
+// conferências enviadas pela loja esperando aprovação ("ao vivo": ao abrir Pedidos, ao voltar ao app e a cada 30 s com Pedidos aberto)
+let confBusca = false, confTimer = null;
+async function carregarConfs() {
+  if (confBusca) return; confBusca = true;
+  try {
+    const q = await colConf().where('empresaId', '==', EMPRESA).where('situacao', '==', 'enviada').get();
+    const confs = q.docs.map(d => ({ id:d.id, ...d.data() }));
+    const antes = (Store.s.ped.confs || []).map(c => c.id).join(), agora = confs.map(c => c.id).join();
+    if (Store.s.ped.confs === null || antes !== agora) Store.set({ ped:{ ...Store.s.ped, confs } });
+  } catch (e) { console.error(e); if (Store.s.ped.confs === null) Store.set({ ped:{ ...Store.s.ped, confs:[] } }); }
+  finally { confBusca = false; }
+}
+function vigiarConfs(ligar) {
+  if (ligar && !confTimer) confTimer = setInterval(() => { if (document.visibilityState === 'visible' && Store.s.rota === 'empresa' && Store.s.lanc.tab === 'pedidos') carregarConfs(); }, 30000);
+  if (!ligar && confTimer) { clearInterval(confTimer); confTimer = null; }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Store.s.fase === 'app' && Store.s.rota === 'empresa' && Store.s.lanc.tab === 'pedidos') carregarConfs(); });
+const confDoPedido = id => (Store.s.ped.confs || []).find(c => c.pedidoId === id);
+const quandoConf = c => { const d = new Date(Number(c.resposta && c.resposta.enviadoEmMs) || 0); return dataBR(d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 async function carregarPedidos() {
   if (pedBusca || Store.s.ped.pedidos) return;
   pedBusca = true;
@@ -2489,7 +2512,7 @@ function statusPed(p) {
 const colConf = () => db.collection('conferencias');
 const CONF_DIAS = 7;
 const urlConf = id => location.origin + location.pathname + '?conferir=' + id;
-const confSelo = p => p.confSituacao === 'aberta' ? 'Enviado para a loja' : p.confSituacao === 'enviada' ? 'Conferência recebida' : '';
+const confSelo = p => { const c = confDoPedido(p.id); return c ? 'Conferência recebida de ' + (c.resposta ? c.resposta.nome : '') : p.confSituacao === 'aberta' ? 'Enviado para a loja' : ''; };
 function textoWhatsConf(p, url) {
   const it = (p.itens || []).map(x => `• ${fmtQtd(x.qtd)} × ${x.nome}`).join('\n');
   return `Conferência do pedido · ${p.fornecedorNome || ''} · ${dataBRfull(p.data)}\n\n${it}\n\nQuando a mercadoria chegar, confira aqui (marque o que veio certo e o que faltou):\n${url}`;
@@ -2508,7 +2531,8 @@ const badgePed = st => st === 'entregue' ? '<span class="badge ok">Entregue</spa
 const faltasPed = p => (p.itens || []).filter(x => x.recebido && (Number(x.qtdRecebida) || 0) < (Number(x.qtd) || 0)).map(x => 'faltou ' + fmtQtd(r2(x.qtd - (Number(x.qtdRecebida) || 0))) + ' ' + x.nome);
 const ordPed = lista => porLancamento(lista);
 // valor correto do pedido: produto conferido conta pela quantidade que chegou; o que ainda não foi conferido conta pelo pedido
-const valorReal = p => r2((p.itens || []).reduce((a, x) => a + (x.recebido ? r2((Number(x.qtdRecebida) || 0) * (Number(x.preco) || 0)) : (Number(x.total) || 0)), 0));
+const substV = x => x && x.subst ? r2((Number(x.subst.qtd) || 0) * (Number(x.subst.preco) || 0)) : 0;
+const valorReal = p => r2((p.itens || []).reduce((a, x) => a + (x.recebido ? r2((Number(x.qtdRecebida) || 0) * (Number(x.preco) || 0)) + substV(x) : (Number(x.total) || 0)), 0));
 const difTxt = d => d > 0 ? 'faltou ' + brl(d) : 'veio a mais ' + brl(-d);
 function resumoForn(fid) {
   const S = Store.s.ped, ps = (S.pedidos || []).filter(x => !fid || x.fornecedorId === fid), pg = (S.pags || []).filter(x => !fid || x.fornecedorId === fid);
@@ -2522,6 +2546,8 @@ function pedidosHTML(head, tabs) {
   if (S.pedidos === null || FL === null) return head + `<div class="stack">${tabs}<div class="skbox" style="height:160px"></div></div>`;
   if (!FL.length) return head + erro + `<div class="stack">${tabs}<section class="panel" style="margin:0"><div class="pb" style="text-align:center;padding:40px 20px;color:var(--t3);font-size:14px">Nenhum fornecedor cadastrado ainda. Cadastre o fornecedor para lançar pedidos.<div style="margin-top:16px"><button class="btn pri" data-act="fornManage">Cadastrar fornecedor</button></div></div></section></div>`;
   const fid = FL.some(x => x.id === S.forn) ? S.forn : '', R = resumoForn(fid);
+  const pend = (S.confs || []).filter(c => (S.pedidos || []).some(p => p.id === c.pedidoId));
+  const avisoConf = pend.length ? `<section class="panel cfaviso" style="margin:0" role="status"><div class="ph2"><h3>Conferência recebida da loja</h3></div>${pend.map(c => `<div class="cfrow"><span>Conferência recebida de <b>${esc(c.resposta ? c.resposta.nome : '')}</b> · ${esc(c.fornecedorNome || '')} · pedido de ${esc(dataBR(c.dataPedido))} · ${esc(quandoConf(c))}</span><button class="btn pri" data-act="pedEntrega" data-id="${esc(c.pedidoId)}">Ver e aprovar</button></div>`).join('')}</section>` : '';
   const selF = `<label class="f noprint" style="margin:0;max-width:420px"><span>Fornecedor</span><select id="pedForn"><option value="">Todos os fornecedores</option>${FL.map(x => `<option value="${esc(x.id)}" ${fid === x.id ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></label>`;
   const card = (cor, label, valor, q, k) => `<div class="rc est"><span class="l"><span class="dot" style="background:${cor}"></span>${label}</span><span class="v" ${k ? `data-r="${k}"` : ''}>${valor}</span><span class="q">${q}</span></div>`;
   const saldoV = s => s < 0 ? 'crédito ' + brl(-s) : brl(s);
@@ -2532,7 +2558,7 @@ function pedidosHTML(head, tabs) {
     const linhas = FL.map(f => ({ f, r:resumoForn(f.id) })).filter(x => x.r.ps.length || x.r.pg.length).sort((a, b) => b.r.saldo - a.r.saldo);
     const tab = linhas.length ? `<div class="scroll-x"><table><thead><tr><th>Fornecedor</th><th>Pedidos</th><th>Pago</th><th>Saldo a pagar</th><th>Diferença</th><th>A entregar</th><th></th></tr></thead><tbody>${linhas.map(({ f, r }) =>
       `<tr><td style="color:var(--t1)">${esc(f.nome)}</td><td style="font-variant-numeric:tabular-nums">${brl(r.total)}</td><td style="font-variant-numeric:tabular-nums">${brl(r.pago)}</td><td style="font-variant-numeric:tabular-nums;color:var(--t1)">${r.saldo < 0 ? 'crédito ' + brl(-r.saldo) : brl(r.saldo)}</td><td style="font-variant-numeric:tabular-nums">${r.dif ? difTxt(r.dif) : '—'}</td><td>${r.aEnt}</td><td><button class="btn" data-act="pedAbrir" data-id="${esc(f.id)}" style="height:36px">Abrir</button></td></tr>`).join('')}</tbody></table></div>` : vazio('Nenhum pedido ainda. Use "+ Novo pedido".');
-    return head + erro + `<div class="stack">${tabs}${selF}${cards}<section class="panel" style="margin:0"><div class="ph2"><h3>Por fornecedor</h3></div>${tab}</section></div>`;
+    return head + erro + `<div class="stack">${tabs}${avisoConf}${selF}${cards}<section class="panel" style="margin:0"><div class="ph2"><h3>Por fornecedor</h3></div>${tab}</section></div>`;
   }
   const rowsP = ordPed(R.ps).map(p => {
     const st = statusPed(p), it = p.itens || [], fal = faltasPed(p), real = valorReal(p), dif = r2((Number(p.valor) || 0) - real);
@@ -2548,7 +2574,7 @@ function pedidosHTML(head, tabs) {
       <div class="bnome"><b>Pagamento</b><span>${esc(g.descricao && g.descricao !== 'Pagamento de pedidos' ? g.descricao : 'abate do saldo')}</span></div>
       <div class="bven">${dataBR(g.data)}</div><div class="bval">${brl(g.valor)}</div><div class="bst">${esc(formaNome(g.forma) || '—')}</div>
       <div class="bact"><button class="ib" data-act="pedPagEditar" data-id="${esc(g.id)}" aria-label="Editar pagamento">${ico('edit')}</button></div></div>`).join('');
-  return head + erro + `<div class="stack">${tabs}${selF}${cards}
+  return head + erro + `<div class="stack">${tabs}${avisoConf}${selF}${cards}
     <section class="panel" style="margin:0"><div class="ph2"><h3>Pedidos</h3></div><div role="table" style="--act:200px">
       <div class="brow hd" role="row"><span>Pedido</span><span>Data</span><span>Total</span><span>Entrega</span><span></span></div>
       ${rowsP || vazio('Nenhum pedido com este fornecedor. Use "+ Novo pedido".')}</div></section>
@@ -2687,6 +2713,50 @@ function formEntrega(p) {
       <label class="f"><span>Chegou</span><input name="rec_${i}" inputmode="decimal" value="${esc(fmtQtd(x.qtdRecebida != null ? x.qtdRecebida : x.qtd))}" autocomplete="off" aria-label="Quantidade que chegou de ${esc(x.nome)}"></label></div>`).join('')}
     <label class="f" style="margin-top:12px"><span>Data da entrega</span><input name="entregueEm" type="date" value="${esc(p.entregueEm || hojeStr())}" max="${hojeStr()}"></label>
     <div class="acoes"><button class="btn pri full" type="submit">Salvar conferência</button></div></form>`;
+}
+// conferência da loja: o dono vê o que o funcionário marcou, ajusta e aplica (só então muda o pedido e o saldo)
+const CONF_NOME = { ok:'OK', falta:'Não veio', qtd:'Quantidade diferente', tipo:'Tipo diferente' };
+function verConfHTML(p, c) {
+  const R = c.resposta || { itens:[] }, por = {}; (R.itens || []).forEach(x => { por[x.i] = x; });
+  return `<form data-form="confAplicar" data-id="${esc(p.id)}" data-conf="${esc(c.id)}" novalidate>
+    <div class="alert" role="alert"></div>
+    <p style="font-size:14px;margin-bottom:4px">Conferido por <b style="color:var(--t1)">${esc(R.nome || '')}</b> em ${esc(quandoConf(c))}.</p>
+    <p class="muted" style="font-size:13px;margin-bottom:12px">Pedido de ${dataBRfull(p.data)} · ${esc(p.fornecedorNome || '')}. Já preenchi o que chegou pelo que o funcionário marcou; ajuste se precisar e toque em Aplicar.</p>
+    ${R.obs ? `<p class="cfobs" style="margin-bottom:12px">Observação: ${esc(R.obs)}</p>` : ''}
+    ${(p.itens || []).map((x, i) => {
+      const m = por[i] || {}, st = m.st || '', rec = st === 'ok' ? x.qtd : st === 'qtd' ? m.qtd : 0;
+      return `<div class="conf" data-conf><div class="cfmarca"><span><b>${esc(x.nome)}</b> · pedido ${esc(fmtQtd(x.qtd))}</span><span class="badge ${st === 'ok' ? 'ok' : 'warn'}">${esc(CONF_NOME[st] || 'sem marcação')}${st === 'qtd' ? ': veio ' + esc(fmtQtd(m.qtd)) : ''}</span>${st === 'tipo' ? `<span class="cfobs">Veio no lugar: ${esc(m.tipo)}</span>` : ''}${m.obs ? `<span class="cfobs">${esc(m.obs)}</span>` : ''}</div>
+        <label class="ckl"><input type="checkbox" name="ok_${i}" ${st ? 'checked' : ''}><span>Conferido</span></label>
+        <label class="f"><span>Chegou (do produto pedido)</span><input name="rec_${i}" inputmode="decimal" value="${esc(fmtQtd(rec))}" autocomplete="off" aria-label="Quantidade que chegou de ${esc(x.nome)}"></label>
+        ${st === 'tipo' ? `<div class="cfsubst"><label class="f"><span>Qtd do que veio no lugar</span><input name="sq_${i}" inputmode="decimal" autocomplete="off" placeholder="0"></label><label class="f"><span>Preço un. (R$)</span><input name="sp_${i}" inputmode="decimal" autocomplete="off" placeholder="0,00"></label><input type="hidden" name="sn_${i}" value="${esc(m.tipo)}"></div>` : ''}</div>`;
+    }).join('')}
+    <label class="f" style="margin-top:12px"><span>Data da entrega</span><input name="entregueEm" type="date" value="${esc(hojeStr())}" max="${hojeStr()}"></label>
+    <div class="acoes"><button class="btn pri full" type="submit">Aplicar conferência</button><button type="button" class="btn full" data-act="confDescartar">Descartar</button></div></form>`;
+}
+async function aplicarConf(f, d) {
+  const btn = f.querySelector('button[type=submit]'), av = f.querySelector('.alert');
+  const erro = m => { av.className = 'alert err on'; av.textContent = m; };
+  const S = Store.s.ped, p = (S.pedidos || []).find(x => x.id === f.dataset.id), c = (S.confs || []).find(x => x.id === f.dataset.conf);
+  if (!p || !c) return erro('Pedido ou conferência não encontrados. Feche e abra de novo.');
+  const itens = [];
+  for (let i = 0; i < (p.itens || []).length; i++) {
+    const x = p.itens[i], ok = d['ok_' + i] === 'on', rec = parseValor(d['rec_' + i]);
+    if (ok && !(rec >= 0)) return erro(`Digite quanto chegou de ${x.nome}.`);
+    const it = { ...x, recebido:ok, qtdRecebida:ok ? rec : null }; delete it.subst;
+    const sq = parseValor(d['sq_' + i]), sp = parseValor(d['sp_' + i]);
+    if (ok && sq > 0) { if (!(sp >= 0)) return erro(`Digite o preço do que veio no lugar de ${x.nome}.`); it.subst = { nome:String(d['sn_' + i] || '').slice(0, 80), qtd:sq, preco:sp }; }
+    itens.push(it);
+  }
+  const algum = itens.some(x => x.recebido), data = d.entregueEm || '';
+  if (algum && !/^\d{4}-\d{2}-\d{2}$/.test(data)) return erro('Escolha a data da entrega.');
+  if (algum && data > hojeStr()) return erro('A data da entrega não pode ser no futuro.');
+  const mud = { itens, entregue:itens.every(x => x.recebido), entregueEm:algum ? data : null, confSituacao:'aplicada' };
+  btn.disabled = true;
+  try {
+    const b = db.batch(); b.update(colPed().doc(p.id), mud); b.update(colConf().doc(c.id), { situacao:'aplicada', aplicadaPorUid:Store.s.user.uid, aplicadaEm:TS() }); await b.commit();
+    const S2 = Store.s.ped; fecharModal();
+    Store.set({ ped:{ ...S2, confs:(S2.confs || []).filter(x => x.id !== c.id), pedidos:S2.pedidos.map(x => x.id === p.id ? { ...x, ...mud } : x), erro:null } });
+  } catch (e) { erro(msgErro(e)); btn.disabled = false; }
 }
 async function salvarEntrega(f, d) {
   const btn = f.querySelector('button[type=submit]'), av = f.querySelector('.alert');
@@ -3801,6 +3871,8 @@ function render() {
     if (s.free.lista === null) carregarFree();
     if (s.tar.lista === null) carregarTar();
     if (id === 'empresa' && s.lanc.tab === 'pedidos' && s.ped.pedidos === null) carregarPedidos();
+    if (id === 'empresa' && s.lanc.tab === 'pedidos' && s.ped.confs === null) carregarConfs();
+    vigiarConfs(id === 'empresa' && s.lanc.tab === 'pedidos');
   }
   ultimaFase = s.fase;
 }
@@ -4091,7 +4163,7 @@ function pdfItensPed(D, p) {
   const it = p.itens || [], real = valorReal(p), dif = r2((Number(p.valor) || 0) - real);
   const cols = [{ t:'Produto' }, { t:'Pedido', al:'r' }, { t:'Preço', al:'r' }, { t:'Total pedido', al:'r' }, { t:'Chegou', al:'r' }, { t:'Total que chegou', al:'r' }, { t:'Diferença', al:'r' }];
   const rows = it.map(x => {
-    const q = Number(x.qtd) || 0, pr = Number(x.preco) || 0, tp = Number(x.total) || r2(q * pr), qr = Number(x.qtdRecebida) || 0, tr_ = x.recebido ? r2(qr * pr) : null, d = x.recebido ? r2(tp - tr_) : 0;
+    const q = Number(x.qtd) || 0, pr = Number(x.preco) || 0, tp = Number(x.total) || r2(q * pr), qr = Number(x.qtdRecebida) || 0, tr_ = x.recebido ? r2(r2(qr * pr) + substV(x)) : null, d = x.recebido ? r2(tp - tr_) : 0;
     return [x.nome || '—', fmtQtd(q), brl(pr), brl(tp), x.recebido ? fmtQtd(qr) : { t:'a conferir', c:PDF_COR.t3 }, x.recebido ? brl(tr_) : { t:'—', c:PDF_COR.t3 }, d ? { t:difTxt(d), c:PDF_COR.warn, b:true } : x.recebido ? { t:'ok', c:PDF_COR.ok } : { t:'—', c:PDF_COR.t3 }];
   });
   rows.push({ total:true, cells:['Total', '', '', brl(p.valor), '', brl(real), dif ? { t:difTxt(dif), c:PDF_COR.warn } : '—'] });
@@ -4455,7 +4527,15 @@ const acoes = {
   pedRecarregar() { pedRecarregar(); Store.set({ ped:{ ...Store.s.ped, erro:null } }); },
   pedNovo() { if (!(Store.s.forn.lista || []).length) { fornFiltroTipo = ''; abrirModal('Fornecedores', fornModalHTML()); return; } abrirModal('Novo pedido', formPedido(null)); },
   pedEditar(el) { const p = (Store.s.ped.pedidos || []).find(x => x.id === el.dataset.id); if (p) abrirModal('Editar pedido', formPedido(p)); },
-  pedEntrega(el) { const p = (Store.s.ped.pedidos || []).find(x => x.id === el.dataset.id); if (p) abrirModal('Conferir entrega', formEntrega(p)); },
+  pedEntrega(el) { const p = (Store.s.ped.pedidos || []).find(x => x.id === el.dataset.id); if (!p) return; const c = confDoPedido(p.id); if (c) abrirModal('Conferência da loja', verConfHTML(p, c)); else abrirModal('Conferir entrega', formEntrega(p)); },
+  async confDescartar(el) {
+    const f = el.closest('form'), S = Store.s.ped, p = (S.pedidos || []).find(x => x.id === f.dataset.id), c = (S.confs || []).find(x => x.id === f.dataset.conf); if (!p || !c) return;
+    el.disabled = true;
+    try {
+      const b = db.batch(); b.update(colConf().doc(c.id), { situacao:'descartada', aplicadaPorUid:Store.s.user.uid, aplicadaEm:TS() }); b.update(colPed().doc(p.id), { confSituacao:'descartada' }); await b.commit();
+      const S2 = Store.s.ped; fecharModal(); Store.set({ ped:{ ...S2, confs:(S2.confs || []).filter(x => x.id !== c.id), pedidos:S2.pedidos.map(x => x.id === p.id ? { ...x, confSituacao:'descartada' } : x) } });
+    } catch (e) { el.disabled = false; aviso('Não foi possível descartar. ' + msgErro(e)); }
+  },
   pedItemAdd(el) { const f = el.closest('form'); f.querySelector('[data-itens]').insertAdjacentHTML('beforeend', itemPedHTML(f.querySelector('[name=fornecedorId]').value, null, null)); },
   pedItemDel(el) {
     const f = el.closest('form'), L = el.closest('[data-item]');
@@ -4699,6 +4779,7 @@ document.addEventListener('submit', async e => {
   const d = Object.fromEntries(new FormData(f).entries());
   if (f.dataset.form === 'pedPdf') { pedPdfGerar(f, d); return; }
   if (f.dataset.form === 'confFunc') { enviarConfFunc(f, d); return; }
+  if (f.dataset.form === 'confAplicar') { await aplicarConf(f, d); return; }
   if (f.dataset.form === 'boleto') { await salvarBoleto(f, d); return; }
   if (f.dataset.form === 'conta') { await salvarConta(f, d); return; }
   if (f.dataset.form === 'contaPag') { await salvarContaPag(f, d); return; }
