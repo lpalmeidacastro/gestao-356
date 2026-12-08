@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0a0a0c">
+<meta name="theme-color" content="#15131c">
 <script>
 /* tema: roda antes da pintura para não piscar */
 (function(){var m='auto';try{m=localStorage.getItem('g356-tema')||'auto'}catch(e){}
 var c=m==='claro'||(m==='auto'&&window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches);
 document.documentElement.setAttribute('data-tema',c?'claro':'escuro');
-var t=document.querySelector('meta[name=theme-color]');if(t)t.setAttribute('content',c?'#f4eee2':'#0a0a0c');})();
+var t=document.querySelector('meta[name=theme-color]');if(t)t.setAttribute('content',c?'#fcfaf6':'#15131c');})();
 </script>
 <meta name="robots" content="noindex, nofollow">
 <title>Gestão 356</title>
@@ -563,6 +563,112 @@ table th:not(:first-child),table td:not(:first-child){text-align:center!importan
 .fprod{grid-template-columns:minmax(0,1fr) auto auto}.fprod .pi-nome{grid-column:1/-1}
 .subrow{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.subrow input{flex:1 1 auto;min-width:0}.subrow .btn{flex:0 0 auto}
 @media (max-width:560px){.subrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.subrow input{grid-column:1/-1}.subrow .btn:only-of-type{grid-column:1/-1}}
+/* ===== Visual 08/12 (mesmo visual do 356 Atendente, aprovado em 07/12) =====
+   Camadas tom sobre tom: fundo → janela → cabeçalho → cartão/selecionado. Janelas com contorno,
+   brilho no topo e sombra (--elev), 12 px entre elas. Campos rebaixados. Nomes Inter 590 na cor mais forte.
+   Dials: variância 3 · movimento 1 · densidade 8. Marca da 356 vence o kit. */
+:root{
+  --bg:#09080d; --side:#15131c; --card:#1d1a27; --card2:#0f0d15; --hover:#25212f; --track:#2a2636;
+  --panel2:#1b1824; --well:#0e0c13; --sel-tx:#cbb4ff;
+  --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.14);
+  --t1:#f4f2f8; --t2:#cdc9d6; --t3:#a19cad; --t4:#8d889a;
+  --w1:rgba(255,255,255,.03); --w2:rgba(255,255,255,.06); --btnbg:#1d1a27;
+  --elev:inset 0 1px 0 rgba(255,255,255,.06),0 1px 0 rgba(0,0,0,.5),0 24px 48px -24px rgba(0,0,0,.9);
+  --bubble:0 1px 0 rgba(0,0,0,.4),0 4px 12px -6px rgba(0,0,0,.5);
+  --well-in:inset 0 2px 8px rgba(0,0,0,.5);
+}
+:root[data-tema=claro]{
+  --bg:#e8e0d0; --side:#fcfaf6; --card:#ffffff; --card2:#ffffff; --hover:#f5f0e7; --track:#e2d9c7;
+  --panel2:#f5f0e7; --well:#f1ebdf; --sel-tx:#5a1fc2;
+  --line:rgba(45,35,20,.12); --line2:rgba(45,35,20,.2);
+  --t1:#1c1814; --t2:#3d362e; --t3:#5f574c; --t4:#6b6256;
+  --w1:rgba(45,35,20,.035); --w2:rgba(45,35,20,.065); --btnbg:#ffffff;
+  --elev:inset 0 1px 0 rgba(255,255,255,.9),0 1px 0 rgba(60,40,10,.06),0 18px 36px -20px rgba(60,40,10,.4);
+  --bubble:0 1px 0 rgba(60,40,10,.08),0 4px 10px -6px rgba(60,40,10,.2);
+  --well-in:inset 0 2px 8px rgba(60,40,10,.08);
+}
+html{touch-action:manipulation}
+button,a{-webkit-tap-highlight-color:transparent}
+input[type=date]{color-scheme:dark}
+:root[data-tema=claro] input[type=date]{color-scheme:light}
+
+/* computador: menu e página são janelas separadas sobre o fundo */
+@media (min-width:901px){
+  .app{gap:12px;padding:12px}
+  .side{top:12px;height:calc(100dvh - 24px);border:1px solid var(--line);border-radius:16px;box-shadow:var(--elev);padding:20px 12px}
+  .main{background:var(--side);border:1px solid var(--line);border-radius:16px;box-shadow:var(--elev);min-height:calc(100dvh - 24px);overflow:clip}
+  .offline{border-bottom-color:rgba(255,181,71,.3)}
+}
+.side .brand .logo-img{width:100%;max-width:176px;margin:0 auto}
+
+/* menu: item aberto com fundo próprio, contorno e ícone na cor de destaque */
+.nav a.on{background:var(--hover);color:var(--t1);font-weight:590;box-shadow:inset 0 0 0 1px var(--line2),var(--bubble)}
+.nav a.on svg{color:var(--sel-tx)}
+.srch{background:var(--card2);border-color:var(--line2)}
+.me{border-top-color:var(--line)}
+
+/* cartões dentro da janela: um tom acima, contorno mais forte e sombra curta */
+.box,.panel,.rc,.cal,.csum,.skbox{background:var(--card);border-color:var(--line2);box-shadow:var(--bubble)}
+.empty{background:var(--card)}
+.panel .ph2{background:var(--panel2)}
+.mes{background:var(--card);border-color:var(--line2);box-shadow:var(--bubble)}
+.mini,.pedtot{background:var(--well);border-color:var(--line);box-shadow:var(--well-in)}
+.hov:hover{background:var(--hover)}
+.rc.on{border-color:var(--sel-tx);box-shadow:inset 0 0 0 1px var(--sel-tx),var(--bubble)}
+.btn{box-shadow:var(--bubble)}
+.btn.ghost,.btn.pri{box-shadow:none}
+.btn.pri{box-shadow:0 6px 18px -10px rgba(180,20,201,.7)}
+.seg,.tabs,.fseg{background:var(--w2);border-color:var(--line)}
+.seg button.on,.tabs button.on{background:var(--hover);color:var(--t1);font-weight:590;box-shadow:inset 0 0 0 1px var(--line2),0 1px 2px rgba(0,0,0,.18)}
+.tema button[aria-pressed=true]{background:var(--card);box-shadow:inset 0 0 0 1px var(--line2),0 1px 2px rgba(0,0,0,.18)}
+.chip.on{border-color:var(--sel-tx);background:rgba(123,47,247,.16);color:var(--t1);font-weight:590}
+
+/* textos: nomes na cor mais forte (Inter 590), texto um tom abaixo, números alinhados */
+.bnome b,.fnome b,.calh b,.setc .t b,.busca .bi b{font-weight:590;color:var(--t1)}
+.bven,.fech,.prox .r,.cd2 .v,.mrow{font-variant-numeric:tabular-nums}
+th,.brow.hd,.mrow.hd,.fr.hd{color:var(--t3);font-weight:590;letter-spacing:.02em}
+
+/* janela (modal) e telas de entrada */
+.md{background:var(--side);border-color:var(--line2);box-shadow:var(--elev)}
+.md .mh{padding-bottom:12px;border-bottom:1px solid var(--line)}
+.center .card,.rap .card{background:var(--card);border-color:var(--line2);box-shadow:var(--elev)}
+.cfit,.cfop{background:var(--card)}
+
+/* ===== Celular e iPhone (08/12, igual ao 356 Atendente) =====
+   iOS: campo com letra < 16 px faz o Safari dar zoom. iOS 26: a cor da barra de status vem do fundo da página
+   com desfoque; cabeçalho FIXO e SÓLIDO no topo faz o iPhone usar a cor dele. Sem sombra grande nem brilho no topo. */
+@media (pointer:coarse),(max-width:900px){
+  input,select,textarea,.copy input{font-size:16px}
+  .seg button,.tabs button,.fseg button,.chip,.tema button,.mes button,.f .seg button{min-height:44px;height:auto}
+  .seg button,.tabs button,.fseg button,.chip{padding-top:0;padding-bottom:0}
+  .mes button{height:44px}
+  .cd{height:44px}
+  .links button{min-height:44px}
+  .sec-h a{display:inline-flex;align-items:center;min-height:44px;margin:-12px 0}
+}
+@media (max-width:900px){
+  html,body{overscroll-behavior:none}
+  :root{--elev:inset 0 1px 0 rgba(255,255,255,.05),0 1px 2px rgba(0,0,0,.35)}
+  :root[data-tema=claro]{--elev:inset 0 1px 0 rgba(255,255,255,.9),0 1px 2px rgba(60,40,10,.12)}
+  .mhead{position:fixed;top:0;left:0;right:0;z-index:20;box-sizing:border-box;height:calc(env(safe-area-inset-top) + 64px);
+    padding:env(safe-area-inset-top) max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));
+    background:var(--side);border-bottom:1px solid var(--line)}
+  .mhead>a{display:flex;align-items:center;min-height:44px}
+  .mhead .logo-img.sm{width:auto;height:44px}
+  .mh2 .sbtn{background:var(--card);border-color:var(--line2)}
+  .main{padding-top:calc(env(safe-area-inset-top) + 64px)}
+  .wrap{padding:16px max(16px,env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+  .ph h1{font-family:var(--titulo);font-weight:400;letter-spacing:.2px}
+  .tabbar{background:var(--side);padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))}
+  .tabbar a.on svg{color:var(--sel-tx)}
+  .md{box-shadow:0 -8px 24px -12px rgba(0,0,0,.5)}
+  .center{padding:calc(24px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom))}
+}
+@media print{
+  :root,:root[data-tema]{--w1:rgba(0,0,0,.03);--w2:rgba(0,0,0,.05);--btnbg:#fff;--navoff:#555;--bg:#fff;--side:#fff;--card:#fff;--card2:#fff;--hover:#fff;--track:#ddd;--line:#cfcfd6;--line2:#bbb;--t1:#111;--t2:#222;--t3:#555;--t4:#555;--link:#333;--ok:#0a7d4f;--err:#b3173a;--warn:#8a5200}
+  .main{border:0!important;box-shadow:none!important;background:none!important}
+  .box,.panel,.rc,.mes,.mini,.btn{box-shadow:none!important}
+}
 </style>
 </head>
 <body>
@@ -593,7 +699,7 @@ firebase.initializeApp(FB);
 const auth = firebase.auth();
 const db = firebase.firestore();
 const TS = () => firebase.firestore.FieldValue.serverTimestamp();
-const APP_VERSAO = 'g356-v46'; // igual ao VERSAO do sw.js (o teste confere)
+const APP_VERSAO = 'g356-v47'; // igual ao VERSAO do sw.js (o teste confere)
 
 /* ============ rede lenta e sem internet ============ */
 // 1) O banco fica guardado no aparelho: abre e mostra dados mesmo sem internet.
@@ -777,7 +883,7 @@ function aplicarTema() {
   const m = temaAtual();
   const c = m === 'claro' || (m === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches);
   document.documentElement.setAttribute('data-tema', c ? 'claro' : 'escuro');
-  const t = document.querySelector('meta[name=theme-color]'); if (t) t.setAttribute('content', c ? '#f4eee2' : '#0a0a0c');
+  const t = document.querySelector('meta[name=theme-color]'); if (t) t.setAttribute('content', c ? '#fcfaf6' : '#15131c');
 }
 try { window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (temaAtual() === 'auto') aplicarTema(); }); } catch (e) {}
 /* ===== avisos das 9h (notificação no aparelho) ===== */
